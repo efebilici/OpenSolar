@@ -1,0 +1,14 @@
+# APK files are reference material only - never commit or redistribute them
+*.apk
+*.xapk
+vendor/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Local captures may contain identifying data until sanitized
+captures/raw/
