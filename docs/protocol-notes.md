@@ -204,6 +204,57 @@ the app's dashboard (see `docs/screenshots/on-device-dashboard.png`).
 Later polls return the same records plus newer ones; the app recomputes the sum
 from scratch on every step poll, so the value never double-counts.
 
+## LS history datasets (sleep, heart rate, stress, SpO2)
+
+The LS-series SDK has one history query per dataset. All use the same frame:
+
+```
+6F BE 70 0B 00 <category> <unitType> 08 <start LE32> <end LE32> 8F
+```
+
+| Category | Dataset | Unit type | Field keys |
+|---|---|---|---|
+| 1 | sport / steps | 1 | 3 steps, 4 calories, 5 distance, 6 duration |
+| 2 | activity state | 1 | 12 state (0 off-hand, 1 active, 2 inactive) |
+| 3 | sleep | 3 | 13 sleep state |
+| 4 | heart rate | 4 | 7 bpm, 88 resting flag |
+| 5 | stress | 5 | 10 stress score |
+| 6 | SpO2 | 6 | 11 oxygen percentage |
+
+Record counts use category `0` and the same unit type, for example the sleep
+count request is:
+
+```
+6F BE 70 0B 00 00 03 08 <start LE32> <end LE32> 8F
+```
+
+The count response is a TLV unit. Observed sport count response:
+
+```
+6F BE 80 04 00 01 02 01 00 8F      type 1, len 2, value 1
+```
+
+The value is the number of response frames the watch will send for the range
+(the SDK's `MultiGetTask` waits for exactly that many complete frames).
+
+History frames use the same alternating LEB128 key/value stream as the sport
+dataset:
+
+| Key | Meaning |
+|---|---|
+| 0 | absolute record time (seconds) |
+| 1 | time delta forward (seconds) |
+| 2 | time delta backward (seconds) |
+| 3–13, 88 | dataset fields listed above |
+
+Every response frame is length-delimited and can be parsed independently; the
+app reassembles BLE notifications first, then parses each complete frame.
+
+Status: request bytes and field mappings were extracted from the official SDK
+classes `GetSleepPointsForLS`, `GetHeartratesForLS`, `GetStressForLS` and
+`GetSpo2ForLS`. On-device capture is the next verification step; results will
+be recorded here.
+
 ## Application notes
 
 - GATT writes must be paced: the watch rejects a write while the previous one
