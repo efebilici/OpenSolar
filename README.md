@@ -1,34 +1,159 @@
 # Haylou Solar Pro (LS18) BLE Bridge
 
-A desktop application that connects to the **Haylou Solar Pro (LS18)** over
-Bluetooth Low Energy and displays live device information.
+An Android application that connects directly to a **Haylou Solar Pro (LS18)**
+smartwatch over Bluetooth Low Energy and displays battery, step and heart-rate
+data.
 
-> Status: protocol discovery. The watch uses the Haylou `0x6006` BLE service
-> family, not the older GloryFit `0x55FF/0x56FF` command set. See
-> `docs/protocol-notes.md` for the evidence and open questions.
+This project was built for the CSE317 Data Communication and Computer Networks
+course project. It uses a protocol recovered for interoperability from the
+official **Haylou Fun 4.0.10** app; it does not use Gadgetbridge's GloryFit
+driver, because the LS18 speaks a different Realtek/protobuf protocol.
 
-## Planned features
+## What the app does
 
-- Scan and connect to the watch by name/service.
-- Authenticate and initialise the session.
-- Read battery, firmware and device parameters.
-- Display live heart rate and step data.
-- Automatic reconnect with backoff.
-- Event log for every request/notification (useful for the course report).
+- Scans for the watch by BLE name (`HAYLOU Solar Pro` / `Haylou` / `Solar`).
+- Connects with Android's native BLE stack (`BluetoothGatt`).
+- Discovers the Realtek vendor service and enables both notification channels.
+- Authenticates at the application level with the frame format used by the
+  official app.
+- Reads:
+  - **battery percentage**
+  - **daily steps, calories, distance and active minutes**
+  - **last / active heart rate, with min and max**
+- Polls periodically while connected (heart rate every 3 s, battery every 18 s,
+  steps every 36 s).
+- Reconnects automatically after a drop (up to five attempts, exponential
+  backoff).
+- Shows every raw frame and decoded event in an on-screen log, which is useful
+  for the course report and for debugging.
 
-## Development
+## Architecture
 
-```powershell
-uv sync
-uv run python scripts/scan_gatt.py
-uv run python scripts/scan_gatt.py --dump
+```
+MainActivity (Android UI)
+        │  state + metrics
+HaylouBleClient (scan / connect / GATT / poll / reconnect)
+        │  byte frames
+Protocol (frame + minimal protobuf codec)
+        │
+Android BluetoothGatt
+        │
+HAYLOU Solar Pro (LS18)
 ```
 
-The scanner is read-only: it never writes to the watch.
+| File | Purpose |
+|---|---|
+| `android/app/src/main/java/com/cse317/haylou/MainActivity.kt` | dashboard, permissions, lifecycle |
+| `android/app/src/main/java/com/cse317/haylou/ble/HaylouBleClient.kt` | BLE scan/connect/notify/write/poll/reconnect state machine |
+| `android/app/src/main/java/com/cse317/haylou/ble/Protocol.kt` | frame and protobuf codec |
+| `android/app/src/main/java/com/cse317/haylou/model/WatchMetrics.kt` | UI state model |
+| `android/app/src/test/java/.../ProtocolTest.kt` | JVM protocol tests |
 
-## Safety
+## Protocol summary
 
-The watch is currently bound to the official Haylou Fun app. Do not send
-factory-reset, binding or OTA commands until the protocol notes mark them as
-verified. The APKs in the workspace are reference material and are excluded
-from git.
+The LS18 uses the Realtek vendor service:
+
+| Purpose | UUID |
+|---|---|
+| Write service | `000001ff-3c17-d293-8e48-14fe2e4da212` |
+| Write characteristic | `000002ff-3c17-d293-8e48-14fe2e4da212` |
+| Notify characteristic | `000003ff-3c17-d293-8e48-14fe2e4da212` |
+| Notify characteristic | `000005ff-3c17-d293-8e48-14fe2e4da212` |
+
+Frame:
+
+```
+7E 6D <hint> <payload_len LE16> <crc16 LE16> <header_sum LE16> <protobuf>
+```
+
+Payload is `PbApi.hl_cmds` (protobuf-lite). Commands used:
+
+| Function | Protobuf `cmd` | Request | Response |
+|---|---|---|---|
+| Battery | `21` (`CMD_GET_POWER_VALUE`) | no extra fields | `r_get_power_t.m_power` |
+| Heart rate | `35` (`CMD_GET_REALTIME_HR`) | `set_hr_dur.m_hr_duration = 10` | `r_get_ui_hrs_t` |
+| Steps | `40` (`CMD_SYNC_STEP_COUNT`) | no extra fields | `r_get_step_count_t` |
+
+The full byte-level notes, including evidence and open questions, are in
+[`docs/protocol-notes.md`](docs/protocol-notes.md).
+
+## Build and install
+
+Requirements: Android Studio / Android SDK, JDK 17+, Android 8.0+ phone.
+
+```powershell
+cd android
+.\gradlew.bat test assembleDebug
+```
+
+The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Install on a USB-connected, USB-debugging-enabled phone:
+
+```powershell
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n com.cse317.haylou/.MainActivity
+```
+
+Grant the Bluetooth permissions when the app asks. For Android 12+ the app
+requests `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`; for older versions it
+requests location permission, which Android requires for BLE scans.
+
+### Using the app
+
+1. Make sure Bluetooth is on.
+2. Disconnect the watch from Haylou Fun (or force-stop Haylou Fun), otherwise
+   Haylou Fun keeps the watch's single BLE connection.
+3. Open the app and press **Scan & connect**.
+4. Keep the watch awake and nearby. The app auto-connects to the first device
+   whose name contains `haylou`, `solar` or `ls18`.
+5. Battery, steps and heart rate appear automatically; **Refresh** requests a
+   snapshot immediately.
+
+## Tests
+
+The protocol layer has JVM unit tests, including golden payloads generated by
+the official app's own protobuf classes:
+
+```powershell
+cd android
+.\gradlew.bat test
+```
+
+Current result: **9 tests, 0 failures** (`ProtocolTest`).
+
+Real-device test checklist:
+
+- [ ] APK installs and launches on the phone.
+- [ ] App scans and finds `HAYLOU Solar Pro`.
+- [ ] App connects and subscribes to `0x03FF` and `0x05FF`.
+- [ ] Battery percentage appears and matches the watch face.
+- [ ] Steps/calories/distance appear and match the watch.
+- [ ] Heart rate updates over time and matches the watch.
+- [ ] Disconnect and reconnect works.
+- [ ] Log shows valid `7E 6D` frames and decoded commands.
+
+## Repository layout
+
+```
+android/                 Android application (the deliverable)
+docs/protocol-notes.md   byte-level protocol notes and evidence
+src/haylou/              Python reference codec used during discovery
+scripts/                 Python BLE/GATT research helpers
+tests/                   Python protocol tests
+```
+
+The Python code is kept as a cross-check and for the report's
+reverse-engineering methodology; the Android app is the submitted application.
+
+## Safety and attribution
+
+- The app only reads battery, steps and heart rate. It never sends bind,
+  factory-reset, firmware-update or OTA commands.
+- The APKs used for analysis are not part of this repository and are excluded
+  from git.
+- Protocol facts were recovered for interoperability; no vendor code is copied
+  into the Android app.
+- References: Gadgetbridge (general BLE patterns), `eralpozcan/haylou-ls05`
+  (a different Haylou protocol family), and local decompilation of Haylou Fun
+  4.0.10 and Hello Haylou 3.7.19.

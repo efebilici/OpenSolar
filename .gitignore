@@ -12,3 +12,13 @@ __pycache__/
 
 # Local captures may contain identifying data until sanitized
 captures/raw/
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+android/.idea/
+android/*.iml
+android/app/*.iml
+*.hprof

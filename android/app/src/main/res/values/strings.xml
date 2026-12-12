@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Haylou Solar Pro</string>
+    <string name="title">HAYLOU SOLAR PRO</string>
+    <string name="subtitle">BLE health bridge</string>
+    <string name="status_idle">Not connected</string>
+    <string name="status_hint">Press scan and keep the watch nearby</string>
+    <string name="battery_label">BATTERY</string>
+    <string name="steps_label">STEPS</string>
+    <string name="heart_label">HEART RATE</string>
+    <string name="placeholder">—</string>
+    <string name="scan">Scan &amp; connect</string>
+    <string name="refresh">Refresh</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="log_title">EVENT LOG</string>
+    <string name="permission_denied">Bluetooth permissions are required to find the watch.</string>
+    <string name="bluetooth_off">Bluetooth is off. Turn it on and try again.</string>
+</resources>
