@@ -12,10 +12,11 @@ permission**.
 > Not a medical device.
 
 <p align="center">
-  <img src="docs/screenshots/v2-today.png" width="240" alt="Today screen" />
-  <img src="docs/screenshots/v2-trends.png" width="240" alt="Trends screen" />
-  <img src="docs/screenshots/v2-device.png" width="240" alt="Device screen" />
-  <img src="docs/screenshots/v2-heart-rate.png" width="240" alt="Heart-rate detail" />
+  <img src="docs/screenshots/v2-today.png" width="220" alt="Today screen" />
+  <img src="docs/screenshots/v2-trends.png" width="220" alt="Trends screen" />
+  <img src="docs/screenshots/v2-device.png" width="220" alt="Device screen" />
+  <img src="docs/screenshots/v2-heart-rate.png" width="220" alt="Heart-rate detail" />
+  <img src="docs/screenshots/v2-trends-30d.png" width="220" alt="30-day trends" />
 </p>
 
 Screenshots are in Turkish with the dark theme; English and light mode are
@@ -188,8 +189,14 @@ Real-device test status on the LS18:
 - [x] Firmware decode: `V1.0.0R0.8T0.5H0.0B02`.
 - [x] History sync and de-duplication (the earlier 7-day implementation was
       verified on the watch).
-- [ ] 30-day initial import and incremental per-dataset sync (implemented;
-      on-device verification pending a phone unlock).
+- [x] 30-day initial import verified on-device: **145 sport, 541 heart-rate,
+      158 stress and 33 SpO2 records** in the test database; all five
+      per-dataset cursors created.
+- [x] Incremental sync re-fetched today only, updated the cursors and added no
+      duplicate rows.
+- [x] Manual **Import 30 days** re-import completed without duplicating rows
+      (only new watch records were added).
+- [x] 30-day Trends view populated from the local database.
 - [x] Auto-sync on connect; manual sync; de-duplication.
 - [x] Trends charts from local history (including SpO2 and stress).
 - [x] Metric detail pages for steps, heart rate, SpO2 and stress.

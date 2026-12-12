@@ -180,6 +180,7 @@ class WatchRepository(
     private suspend fun syncSteps(start: Long, end: Long) {
         val records = session.queryHistory(1, start, end)
             .flatMap { RawProtocol.parseSportPoints(it) }
+            .filter { it.timeSeconds.isPlausibleTimestamp() }
             .distinctBy { it.timeSeconds }
             .map {
                 SportRecordEntity(
@@ -196,7 +197,7 @@ class WatchRepository(
     private suspend fun syncHeartRate(start: Long, end: Long) {
         val records = session.queryHistory(4, start, end)
             .flatMap { RawProtocol.parseHeartRates(it) }
-            .filter { it.bpm > 0 }
+            .filter { it.timeSeconds.isPlausibleTimestamp() && it.bpm > 0 }
             .distinctBy { it.timeSeconds }
             .map { HeartRateEntity(it.timeSeconds, it.bpm, it.resting) }
         if (records.isNotEmpty()) dao.upsertHeartRate(records)
@@ -205,6 +206,7 @@ class WatchRepository(
     private suspend fun syncSleep(start: Long, end: Long) {
         val records = session.queryHistory(3, start, end)
             .flatMap { RawProtocol.parseSleep(it) }
+            .filter { it.timeSeconds.isPlausibleTimestamp() }
             .distinctBy { it.timeSeconds }
             .map { SleepRecordEntity(it.timeSeconds, it.state) }
         if (records.isNotEmpty()) dao.upsertSleep(records)
@@ -213,7 +215,7 @@ class WatchRepository(
     private suspend fun syncStress(start: Long, end: Long) {
         val records = session.queryHistory(5, start, end)
             .flatMap { RawProtocol.parseStress(it) }
-            .filter { it.stress >= 0 }
+            .filter { it.timeSeconds.isPlausibleTimestamp() && it.stress >= 0 }
             .distinctBy { it.timeSeconds }
             .map { StressEntity(it.timeSeconds, it.stress) }
         if (records.isNotEmpty()) dao.upsertStress(records)
@@ -222,11 +224,15 @@ class WatchRepository(
     private suspend fun syncSpo2(start: Long, end: Long) {
         val records = session.queryHistory(6, start, end)
             .flatMap { RawProtocol.parseSpo2(it) }
-            .filter { it.spo2 > 0 }
+            .filter { it.timeSeconds.isPlausibleTimestamp() && it.spo2 > 0 }
             .distinctBy { it.timeSeconds }
             .map { Spo2Entity(it.timeSeconds, it.spo2) }
         if (records.isNotEmpty()) dao.upsertSpo2(records)
     }
+
+    private fun Long.isPlausibleTimestamp(): Boolean =
+        this > 1_600_000_000L &&
+            this < System.currentTimeMillis() / 1000 + 2 * 24 * 60 * 60
 
     private enum class SyncMetric(val key: String, val phase: SyncPhase) {
         STEPS("steps", SyncPhase.STEPS),
