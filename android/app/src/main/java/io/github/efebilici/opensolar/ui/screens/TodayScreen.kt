@@ -267,7 +267,11 @@ private fun ConnectionCard(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = stringResource(syncPhaseText(sync.phase)),
+                            text = if (sync.fullImport) {
+                                stringResource(R.string.importing_history)
+                            } else {
+                                stringResource(syncPhaseText(sync.phase))
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

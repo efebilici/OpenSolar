@@ -31,6 +31,8 @@
     <string name="sync_now">Şimdi eşitle</string>
     <string name="sync_complete">Geçmiş eşitlendi</string>
     <string name="sync_failed">Eşitleme başarısız</string>
+    <string name="import_30_days">30 günü içe aktar</string>
+    <string name="importing_history">30 günlük geçmiş içe aktarılıyor…</string>
 
     <string name="steps">Adım</string>
     <string name="steps_progress">%1$d / %2$d</string>

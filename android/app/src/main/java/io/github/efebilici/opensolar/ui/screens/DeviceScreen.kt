@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
@@ -162,6 +163,19 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         Text(stringResource(R.string.disconnect))
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = vm::fullSync,
+                    enabled = status.state == WatchSession.State.READY && !sync.active,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.import_30_days))
+                }
                 if (sync.active) {
                     Spacer(Modifier.height(12.dp))
                     LinearProgressIndicator(
@@ -170,7 +184,11 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = stringResource(syncPhaseText(sync.phase)),
+                        text = if (sync.fullImport) {
+                            stringResource(R.string.importing_history)
+                        } else {
+                            stringResource(syncPhaseText(sync.phase))
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

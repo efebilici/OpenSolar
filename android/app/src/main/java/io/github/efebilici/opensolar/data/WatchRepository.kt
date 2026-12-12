@@ -2,6 +2,7 @@ package io.github.efebilici.opensolar.data
 
 import io.github.efebilici.opensolar.ble.RawProtocol
 import io.github.efebilici.opensolar.ble.WatchSession
+import io.github.efebilici.opensolar.domain.planSyncWindows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -10,7 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 import java.time.ZoneId
 
 enum class SyncPhase { IDLE, STEPS, HEART_RATE, SLEEP, STRESS, SPO2, DONE }
@@ -20,6 +20,7 @@ data class SyncStatus(
     val phase: SyncPhase = SyncPhase.IDLE,
     val progress: Float = 0f,
     val failed: Boolean = false,
+    val fullImport: Boolean = false,
 )
 
 class WatchRepository(
@@ -77,9 +78,14 @@ class WatchRepository(
 
     fun latestSpo2(): Flow<Spo2Entity?> = dao.latestSpo2()
 
-    fun syncNow() {
+    /**
+     * Incremental sync by default: each dataset resumes at its cursor's
+     * calendar day, so today's records are refreshed. Pass [forceFull] to
+     * re-import the full 30-day window.
+     */
+    fun syncNow(forceFull: Boolean = false) {
         if (_sync.value.active) return
-        scope.launch(Dispatchers.Default) { runSync() }
+        scope.launch(Dispatchers.Default) { runSync(forceFull) }
     }
 
     fun deleteAllData() {
@@ -94,61 +100,80 @@ class WatchRepository(
         }
     }
 
-    private suspend fun runSync() {
+    private suspend fun runSync(forceFull: Boolean) {
         if (session.status.value.state != WatchSession.State.READY) {
             _sync.value = SyncStatus(failed = true)
             return
         }
-        _sync.value = SyncStatus(active = true, phase = SyncPhase.STEPS)
-        withContext(Dispatchers.Main.immediate) { session.setSyncing(true) }
 
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.now(zone)
         val now = System.currentTimeMillis()
-        val days = (0 until SYNC_DAYS).mapNotNull { offset ->
-            val date = today.minusDays(offset.toLong())
-            val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = minOf(
-                date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
-                now,
+        val cursors = dao.syncStates().associate { it.metric to it.lastSyncedAt }
+        val windowsByMetric = SyncMetric.entries.associateWith { metric ->
+            planSyncWindows(
+                lastSyncedAt = if (forceFull) null else cursors[metric.key],
+                nowMillis = now,
+                zone = zone,
+                forceFull = forceFull,
+                initialDays = INITIAL_SYNC_DAYS,
             )
-            if (start < end) start to end else null
         }
+        val total = windowsByMetric.values.sumOf { it.size }
+        val fullImport = forceFull ||
+            SyncMetric.entries.any { cursors[it.key] == null }
 
-        val phases = listOf(
-            SyncPhase.STEPS,
-            SyncPhase.HEART_RATE,
-            SyncPhase.SLEEP,
-            SyncPhase.STRESS,
-            SyncPhase.SPO2,
+        _sync.value = SyncStatus(
+            active = true,
+            phase = SyncPhase.STEPS,
+            progress = 0f,
+            fullImport = fullImport,
         )
-        val total = phases.size * days.size
-        var done = 0
+        withContext(Dispatchers.Main.immediate) { session.setSyncing(true) }
 
+        var done = 0
+        var failed = false
         try {
-            for (phase in phases) {
-                _sync.value = _sync.value.copy(phase = phase)
-                for ((start, end) in days) {
-                    when (phase) {
-                        SyncPhase.STEPS -> syncSteps(start, end)
-                        SyncPhase.HEART_RATE -> syncHeartRate(start, end)
-                        SyncPhase.SLEEP -> syncSleep(start, end)
-                        SyncPhase.STRESS -> syncStress(start, end)
-                        SyncPhase.SPO2 -> syncSpo2(start, end)
-                        else -> Unit
+            for (metric in SyncMetric.entries) {
+                _sync.value = _sync.value.copy(phase = metric.phase)
+                try {
+                    for (window in windowsByMetric[metric].orEmpty()) {
+                        syncMetric(metric, window.startMillis, window.endMillis)
+                        done++
+                        _sync.value = _sync.value.copy(
+                            progress = if (total == 0) {
+                                1f
+                            } else {
+                                done.toFloat() / total
+                            },
+                        )
                     }
-                    done++
-                    _sync.value = _sync.value.copy(
-                        progress = if (total == 0) 1f else done.toFloat() / total,
-                    )
+                    dao.upsertSyncState(SyncStateEntity(metric.key, now))
+                } catch (exception: Exception) {
+                    failed = true
                 }
             }
-            dao.upsertSyncState(SyncStateEntity("all", System.currentTimeMillis()))
-            _sync.value = SyncStatus(active = false, phase = SyncPhase.DONE, progress = 1f)
-        } catch (exception: Exception) {
-            _sync.value = SyncStatus(active = false, failed = true)
+            if (!failed) {
+                dao.upsertSyncState(SyncStateEntity("all", now))
+            }
+            _sync.value = SyncStatus(
+                active = false,
+                phase = SyncPhase.DONE,
+                progress = 1f,
+                failed = failed,
+                fullImport = fullImport,
+            )
         } finally {
             withContext(Dispatchers.Main.immediate) { session.setSyncing(false) }
+        }
+    }
+
+    private suspend fun syncMetric(metric: SyncMetric, start: Long, end: Long) {
+        when (metric) {
+            SyncMetric.STEPS -> syncSteps(start, end)
+            SyncMetric.HEART_RATE -> syncHeartRate(start, end)
+            SyncMetric.SLEEP -> syncSleep(start, end)
+            SyncMetric.STRESS -> syncStress(start, end)
+            SyncMetric.SPO2 -> syncSpo2(start, end)
         }
     }
 
@@ -203,7 +228,15 @@ class WatchRepository(
         if (records.isNotEmpty()) dao.upsertSpo2(records)
     }
 
+    private enum class SyncMetric(val key: String, val phase: SyncPhase) {
+        STEPS("steps", SyncPhase.STEPS),
+        HEART_RATE("heart_rate", SyncPhase.HEART_RATE),
+        SLEEP("sleep", SyncPhase.SLEEP),
+        STRESS("stress", SyncPhase.STRESS),
+        SPO2("spo2", SyncPhase.SPO2),
+    }
+
     companion object {
-        private const val SYNC_DAYS = 7
+        private const val INITIAL_SYNC_DAYS = 30
     }
 }

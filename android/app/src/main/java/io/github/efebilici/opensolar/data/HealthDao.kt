@@ -53,6 +53,9 @@ interface HealthDao {
     @Query("SELECT lastSyncedAt FROM sync_state WHERE metric = 'all'")
     fun lastSync(): Flow<Long?>
 
+    @Query("SELECT * FROM sync_state")
+    suspend fun syncStates(): List<SyncStateEntity>
+
     @Query("DELETE FROM sport_records")
     suspend fun clearSport()
 

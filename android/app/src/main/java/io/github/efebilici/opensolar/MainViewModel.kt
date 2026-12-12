@@ -183,6 +183,8 @@ class MainViewModel(private val repository: WatchRepository) : ViewModel() {
 
     fun syncNow() = repository.syncNow()
 
+    fun fullSync() = repository.syncNow(forceFull = true)
+
     fun refresh() = repository.refresh()
 
     fun setTheme(mode: io.github.efebilici.opensolar.data.ThemeMode) = repository.setTheme(mode)

@@ -31,6 +31,8 @@
     <string name="sync_now">Sync now</string>
     <string name="sync_complete">History synced</string>
     <string name="sync_failed">Sync failed</string>
+    <string name="import_30_days">Import 30 days</string>
+    <string name="importing_history">Importing 30 days of history…</string>
 
     <string name="steps">Steps</string>
     <string name="steps_progress">%1$d of %2$d</string>

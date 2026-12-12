@@ -21,14 +21,16 @@ permission**.
 Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
-## Features (v2.0.0-alpha3)
+## Features (v2.0.0-alpha4)
 
 - **Pairing**: scan for nearby devices and connect explicitly; no hidden
   auto-connect to the first device found.
 - **Live dashboard**: battery, steps, calories, distance, heart rate.
-- **History sync**: on connect (and via *Sync now*), the last **7 days** of
-  steps, heart-rate history, stress, sleep and SpO2 records are downloaded into
-  a local Room database and de-duplicated by timestamp.
+- **History sync**: the first sync imports up to **30 days** of steps,
+  heart-rate history, stress, sleep and SpO2 into a local Room database. Later
+  syncs are incremental per dataset: each one resumes at its cursor's calendar
+  day, so today's records are refreshed, with de-duplication by timestamp.
+  **Import 30 days** on the Device screen forces a full re-import.
 - **Metric detail pages**: tap Steps, heart rate, SpO2 or stress to open a
   full-screen chart with 1-day / 7-day / 30-day ranges and summary statistics.
 - **Interactive charts**: tap any chart point (or drag across the line/bar) to
@@ -83,8 +85,10 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
 - **BLE**: `WatchSession` owns the GATT connection, serializes writes, retries
   busy writes, exposes scan results and live metrics as flows, and provides a
   `suspend queryHistory(type, start, end)` primitive used by the sync loop.
-- **Sync**: one 24-hour request per day per dataset, 7 days back, stored with
-  unique timestamps. Live polling pauses while history is downloading.
+- **Sync**: the first sync plans 30 date-aligned 24-hour windows per dataset.
+  Incremental syncs start at each dataset's cursor day and refresh today's
+  records; per-dataset cursors mean a failed dataset does not block the others.
+  Live polling pauses while history is downloading.
 - **Language**: Android resources + AppCompat per-app locales; date, time and
   number formatting follow the selected locale.
 - **Privacy**: the manifest requests only Bluetooth permissions (plus location
@@ -152,9 +156,10 @@ scanning also requires location permission.
 2. If another app (Haylou Fun) is connected, disconnect it; the watch accepts
    only one BLE connection.
 3. Tap **Find my watch**, then tap **HAYLOU Solar Pro** in the list.
-4. The app connects, syncs the last 7 days automatically, and shows live data.
-5. Use **Sync now** to refresh history; use the Device tab for settings and
-   local data deletion.
+4. The app connects, imports up to 30 days of history on the first sync, and
+   shows live data. Later connections sync incrementally.
+5. Use **Sync now** to refresh; use **Import 30 days** on the Device tab to
+   force a full re-import.
 
 ## Tests
 
@@ -163,7 +168,7 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **35 tests, 0 failures**:
+Current result: **41 tests, 0 failures**:
 
 - `RawProtocolTest` (15): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
@@ -173,13 +178,18 @@ Current result: **35 tests, 0 failures**:
   fallback without markers, and empty input.
 - `ChartMathTest` (7): line/bar point positions, nearest-point hit testing,
   sleep interval hit testing and interval-centre fractions.
+- `SyncPlannerTest` (6): 30-day initial windows, cursor-day incremental
+  windows, 30-day capping, forced imports and future-clock clamping.
 
 Real-device test status on the LS18:
 
 - [x] Scan, explicit pairing, connect, notifications.
 - [x] Battery, live heart rate, live steps/calories/distance.
 - [x] Firmware decode: `V1.0.0R0.8T0.5H0.0B02`.
-- [x] 7-day history sync: steps, heart rate, stress, SpO2 stored in Room.
+- [x] History sync and de-duplication (the earlier 7-day implementation was
+      verified on the watch).
+- [ ] 30-day initial import and incremental per-dataset sync (implemented;
+      on-device verification pending a phone unlock).
 - [x] Auto-sync on connect; manual sync; de-duplication.
 - [x] Trends charts from local history (including SpO2 and stress).
 - [x] Metric detail pages for steps, heart rate, SpO2 and stress.
