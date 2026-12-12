@@ -23,7 +23,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.efebilici.opensolar.MainViewModel
 import io.github.efebilici.opensolar.R
+import io.github.efebilici.opensolar.ui.charts.ChartMetric
 import io.github.efebilici.opensolar.ui.screens.DeviceScreen
+import io.github.efebilici.opensolar.ui.screens.MetricDetailScreen
+import io.github.efebilici.opensolar.ui.screens.SleepScreen
 import io.github.efebilici.opensolar.ui.screens.TodayScreen
 import io.github.efebilici.opensolar.ui.screens.TrendsScreen
 
@@ -39,35 +42,41 @@ private val Destinations = listOf(
     BottomDestination("device", R.string.nav_device, Icons.Rounded.Watch),
 )
 
+private val TabRoutes = Destinations.map { it.route }.toSet()
+
 @Composable
 fun OpenSolarApp(vm: MainViewModel) {
     val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val showBottomBar = currentRoute == null || currentRoute in TabRoutes
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                val backStack by navController.currentBackStackEntryAsState()
-                val currentRoute = backStack?.destination?.route
-                Destinations.forEach { destination ->
-                    NavigationBarItem(
-                        selected = currentRoute == destination.route,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (showBottomBar) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    Destinations.forEach { destination ->
+                        NavigationBarItem(
+                            selected = currentRoute == destination.route,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = destination.icon,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = destination.icon,
+                                    contentDescription = null,
+                                )
+                            },
+                            label = { Text(stringResource(destination.labelRes)) },
+                        )
+                    }
                 }
             }
         },
@@ -77,9 +86,42 @@ fun OpenSolarApp(vm: MainViewModel) {
             startDestination = "today",
             modifier = Modifier.padding(padding),
         ) {
-            composable("today") { TodayScreen(vm) }
+            composable("today") {
+                TodayScreen(
+                    vm = vm,
+                    onOpenMetric = { metric ->
+                        navController.navigate("metric/${metric.routeName()}")
+                    },
+                    onOpenSleep = { navController.navigate("sleep") },
+                )
+            }
             composable("trends") { TrendsScreen(vm) }
             composable("device") { DeviceScreen(vm) }
+            composable("sleep") {
+                SleepScreen(vm, onBack = { navController.popBackStack() })
+            }
+            composable("metric/{metric}") { entry ->
+                val metric = when (entry.arguments?.getString("metric")) {
+                    "steps" -> ChartMetric.STEPS
+                    "heart_rate" -> ChartMetric.HEART_RATE
+                    "spo2" -> ChartMetric.SPO2
+                    "stress" -> ChartMetric.STRESS
+                    else -> ChartMetric.STEPS
+                }
+                MetricDetailScreen(
+                    vm = vm,
+                    metric = metric,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
     }
+}
+
+private fun ChartMetric.routeName(): String = when (this) {
+    ChartMetric.STEPS -> "steps"
+    ChartMetric.HEART_RATE -> "heart_rate"
+    ChartMetric.SPO2 -> "spo2"
+    ChartMetric.SLEEP -> "sleep"
+    ChartMetric.STRESS -> "stress"
 }

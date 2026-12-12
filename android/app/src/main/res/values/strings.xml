@@ -96,4 +96,18 @@
     <string name="sync_stress">Syncing stress…</string>
     <string name="sync_spo2">Syncing blood oxygen…</string>
     <string name="signal">Signal</string>
+    <string name="back">Back</string>
+    <string name="sleep_empty_title">No sleep recorded yet</string>
+    <string name="sleep_empty_body">Wear the watch overnight and connect in the morning to see your sleep stages.</string>
+    <string name="last_night">Last night</string>
+    <string name="time_in_bed">Time in bed</string>
+    <string name="asleep">Asleep</string>
+    <string name="deep_sleep">Deep</string>
+    <string name="light_sleep">Light</string>
+    <string name="rem_sleep">REM</string>
+    <string name="awake">Awake</string>
+    <string name="awake_count">%1$d awakenings</string>
+    <string name="sleep_stages">Sleep stages</string>
+    <string name="recent_nights">Recent nights</string>
+    <string name="duration_minutes">%1$d min</string>
 </resources>

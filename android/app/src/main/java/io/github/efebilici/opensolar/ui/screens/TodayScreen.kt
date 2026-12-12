@@ -58,6 +58,7 @@ import io.github.efebilici.opensolar.ui.components.MetricCard
 import io.github.efebilici.opensolar.ui.components.SectionTitle
 import io.github.efebilici.opensolar.ui.components.StatusPill
 import io.github.efebilici.opensolar.ui.components.StepsHeroCard
+import io.github.efebilici.opensolar.ui.charts.ChartMetric
 import io.github.efebilici.opensolar.ui.theme.SolarAmber
 import io.github.efebilici.opensolar.ui.theme.SolarTeal
 import java.text.NumberFormat
@@ -69,7 +70,12 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
-fun TodayScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
+fun TodayScreen(
+    vm: MainViewModel,
+    onOpenMetric: (ChartMetric) -> Unit,
+    onOpenSleep: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val status by vm.status.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
@@ -125,10 +131,15 @@ fun TodayScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 goal = today.stepsGoal,
                 calories = today.calories,
                 distanceMeters = today.distanceMeters,
+                onClick = { onOpenMetric(ChartMetric.STEPS) },
             )
         }
         item {
-            TodayMetrics(today)
+            TodayMetrics(
+                today = today,
+                onOpenMetric = onOpenMetric,
+                onOpenSleep = onOpenSleep,
+            )
         }
         item {
             SyncFooter(lastSync = lastSync, sync = sync)
@@ -394,7 +405,11 @@ private fun DeviceRow(result: WatchSession.ScanDevice, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TodayMetrics(today: TodayUiState) {
+private fun TodayMetrics(
+    today: TodayUiState,
+    onOpenMetric: (ChartMetric) -> Unit,
+    onOpenSleep: () -> Unit,
+) {
     val hr = today.heartRate
     val spo2 = today.spo2
     val stress = today.stress
@@ -415,6 +430,7 @@ private fun TodayMetrics(today: TodayUiState) {
                 hr != null -> stringResource(R.string.latest)
                 else -> stringResource(R.string.no_data_yet)
             },
+            onClick = { onOpenMetric(ChartMetric.HEART_RATE) },
         )
         MetricCard(
             title = stringResource(R.string.spo2),
@@ -428,6 +444,7 @@ private fun TodayMetrics(today: TodayUiState) {
             } else {
                 stringResource(R.string.no_data_yet)
             },
+            onClick = { onOpenMetric(ChartMetric.SPO2) },
         )
     }
     Spacer(Modifier.height(12.dp))
@@ -441,7 +458,12 @@ private fun TodayMetrics(today: TodayUiState) {
             icon = Icons.Rounded.Bedtime,
             accent = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
-            subtitle = if (sleepMinutes != null) null else stringResource(R.string.no_data_yet),
+            subtitle = if (sleepMinutes != null) {
+                stringResource(R.string.latest)
+            } else {
+                stringResource(R.string.no_data_yet)
+            },
+            onClick = onOpenSleep,
         )
         MetricCard(
             title = stringResource(R.string.stress),
@@ -455,6 +477,7 @@ private fun TodayMetrics(today: TodayUiState) {
             } else {
                 stringResource(R.string.no_data_yet)
             },
+            onClick = { onOpenMetric(ChartMetric.STRESS) },
         )
     }
 }

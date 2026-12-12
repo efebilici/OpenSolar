@@ -96,26 +96,71 @@ class MainViewModel(private val repository: WatchRepository) : ViewModel() {
         null,
     )
 
-    val today: StateFlow<TodayUiState> = combine(
-        repository.metrics,
+    private val sleepRecords = repository.sleepSince(
+        LocalDate.now()
+            .minusDays(14)
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli(),
+    ).stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList(),
+    )
+
+    val sleepSessions: StateFlow<List<io.github.efebilici.opensolar.domain.SleepSession>> =
+        sleepRecords
+            .map { io.github.efebilici.opensolar.domain.aggregateSleep(it) }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                emptyList(),
+            )
+
+    private data class HistorySnapshot(
+        val dbSteps: Int?,
+        val dbCalories: Int?,
+        val dbDistance: Int?,
+        val latestHeartRate: Int?,
+        val stress: Int?,
+        val spo2: Int?,
+        val sleepMinutes: Int?,
+    )
+
+    private val history = combine(
         todaySport,
         latestHeartRate,
         latestStress,
         latestSpo2,
-    ) { metrics, sport, heartRate, stress, spo2 ->
+        sleepSessions,
+    ) { sport, heartRate, stress, spo2, sessions ->
         val hasSport = sport.isNotEmpty()
-        TodayUiState(
-            battery = metrics.batteryPercent,
-            steps = metrics.steps ?: if (hasSport) sport.sumOf { it.steps }.toInt() else null,
-            calories = metrics.calories
-                ?: if (hasSport) sport.sumOf { it.calories }.toInt() else null,
-            distanceMeters = metrics.distanceMeters
-                ?: if (hasSport) sport.sumOf { it.distanceMeters }.toInt() else null,
-            heartRate = metrics.heartRate ?: heartRate?.bpm,
-            heartRateLive = metrics.heartRate != null,
+        HistorySnapshot(
+            dbSteps = if (hasSport) sport.sumOf { it.steps }.toInt() else null,
+            dbCalories = if (hasSport) sport.sumOf { it.calories }.toInt() else null,
+            dbDistance = if (hasSport) sport.sumOf { it.distanceMeters }.toInt() else null,
+            latestHeartRate = heartRate?.bpm,
             stress = stress?.stress,
             spo2 = spo2?.spo2,
-            sleepMinutes = null,
+            sleepMinutes = sessions.maxByOrNull { it.endSeconds }
+                ?.let { (it.asleepSeconds / 60).toInt() },
+        )
+    }
+
+    val today: StateFlow<TodayUiState> = combine(
+        repository.metrics,
+        history,
+    ) { metrics, stored ->
+        TodayUiState(
+            battery = metrics.batteryPercent,
+            steps = metrics.steps ?: stored.dbSteps,
+            calories = metrics.calories ?: stored.dbCalories,
+            distanceMeters = metrics.distanceMeters ?: stored.dbDistance,
+            heartRate = metrics.heartRate ?: stored.latestHeartRate,
+            heartRateLive = metrics.heartRate != null,
+            stress = stored.stress,
+            spo2 = stored.spo2,
+            sleepMinutes = stored.sleepMinutes,
             lastUpdatedMillis = metrics.lastUpdatedMillis,
         )
     }.stateIn(

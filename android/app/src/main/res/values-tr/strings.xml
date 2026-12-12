@@ -96,4 +96,18 @@
     <string name="sync_stress">Stres eşitleniyor…</string>
     <string name="sync_spo2">Kan oksijeni eşitleniyor…</string>
     <string name="signal">Sinyal</string>
+    <string name="back">Geri</string>
+    <string name="sleep_empty_title">Henüz uyku kaydı yok</string>
+    <string name="sleep_empty_body">Saati gece boyunca takın ve sabah bağlanın; uyku evrelerinizi görün.</string>
+    <string name="last_night">Dün gece</string>
+    <string name="time_in_bed">Yatakta</string>
+    <string name="asleep">Uyku</string>
+    <string name="deep_sleep">Derin</string>
+    <string name="light_sleep">Hafif</string>
+    <string name="rem_sleep">REM</string>
+    <string name="awake">Uyanık</string>
+    <string name="awake_count">%1$d uyanma</string>
+    <string name="sleep_stages">Uyku evreleri</string>
+    <string name="recent_nights">Son geceler</string>
+    <string name="duration_minutes">%1$d dk</string>
 </resources>

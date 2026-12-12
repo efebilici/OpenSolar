@@ -12,15 +12,16 @@ permission**.
 > Not a medical device.
 
 <p align="center">
-  <img src="docs/screenshots/v2-today.png" width="250" alt="Today screen" />
-  <img src="docs/screenshots/v2-trends.png" width="250" alt="Trends screen" />
-  <img src="docs/screenshots/v2-device.png" width="250" alt="Device screen" />
+  <img src="docs/screenshots/v2-today.png" width="240" alt="Today screen" />
+  <img src="docs/screenshots/v2-trends.png" width="240" alt="Trends screen" />
+  <img src="docs/screenshots/v2-device.png" width="240" alt="Device screen" />
+  <img src="docs/screenshots/v2-heart-rate.png" width="240" alt="Heart-rate detail" />
 </p>
 
 Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
-## Features (v2.0.0-alpha1)
+## Features (v2.0.0-alpha2)
 
 - **Pairing**: scan for nearby devices and connect explicitly; no hidden
   auto-connect to the first device found.
@@ -28,8 +29,14 @@ included too.
 - **History sync**: on connect (and via *Sync now*), the last **7 days** of
   steps, heart-rate history, stress, sleep and SpO2 records are downloaded into
   a local Room database and de-duplicated by timestamp.
-- **Trends**: 1-day / 7-day / 30-day charts for steps, heart rate, SpO2 and
-  stress with totals and min/avg/max summaries.
+- **Metric detail pages**: tap Steps, heart rate, SpO2 or stress to open a
+  full-screen chart with 1-day / 7-day / 30-day ranges and summary statistics.
+- **Sleep screen**: sessions are aggregated from the watch's `Enter`/`Exit`
+  markers with Deep / Light / REM / Awake stages, a colour stage timeline,
+  stage totals and awakening count. Shows a friendly empty state until the
+  watch records a night.
+- **Trends**: 1-day / 7-day / 30-day charts for steps, heart rate, SpO2, sleep
+  and stress with totals and min/avg/max summaries.
 - **Device screen**: firmware version, battery, last sync, manual sync,
   disconnect.
 - **Bilingual**: English and Turkish, with an in-app language selector
@@ -59,11 +66,16 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
 
 - **UI**: Jetpack Compose + Material 3, single activity, bottom navigation.
   Charts are drawn with a small custom Canvas component (no chart library).
+  Metric cards open dedicated detail routes; the bottom bar hides on detail and
+  sleep screens.
 - **State**: MVVM with `StateFlow`; manual dependency wiring through
   `AppContainer` (kept deliberately simple).
 - **Storage**: Room for samples (`sport_records`, `heart_rate_records`,
   `sleep_records`, `stress_records`, `spo2_records`, `sync_state`) and
   DataStore for the theme.
+- **Sleep**: `domain/SleepAggregator.kt` mirrors the official SDK's
+  `Sleep.addUp` (sessions between `Enter`/`Exit`, interval durations by stage)
+  and is unit-tested.
 - **BLE**: `WatchSession` owns the GATT connection, serializes writes, retries
   busy writes, exposes scan results and live metrics as flows, and provides a
   `suspend queryHistory(type, start, end)` primitive used by the sync loop.
@@ -147,12 +159,14 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **24 tests, 0 failures**:
+Current result: **28 tests, 0 failures**:
 
 - `RawProtocolTest` (15): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
   SpO2 varint parsing.
 - `ProtocolTest` (9): the legacy Realtek frame checksum/CRC and protobuf codec.
+- `SleepAggregatorTest` (4): Enter/Exit session splitting, stage durations,
+  fallback without markers, and empty input.
 
 Real-device test status on the LS18:
 
@@ -161,11 +175,13 @@ Real-device test status on the LS18:
 - [x] Firmware decode: `V1.0.0R0.8T0.5H0.0B02`.
 - [x] 7-day history sync: steps, heart rate, stress, SpO2 stored in Room.
 - [x] Auto-sync on connect; manual sync; de-duplication.
-- [x] Trends charts from local history.
+- [x] Trends charts from local history (including SpO2 and stress).
+- [x] Metric detail pages for steps, heart rate, SpO2 and stress.
+- [x] Sleep aggregation and stage-timeline screen (verified with controlled
+      test data; the local database was restored afterwards).
 - [x] English/Turkish switch and light/dark themes.
-- [ ] Sleep summary UI (the protocol is implemented; the test watch had no
-      sleep records yet).
-- [ ] SpO2/stress history confirmed on more days of watch data.
+- [ ] Real overnight sleep records from the watch (the test watch has not been
+      worn for a full night yet).
 - [ ] Local export (planned) and optional background sync (planned).
 
 ## Repository layout

@@ -254,6 +254,28 @@ Status: request bytes and field mappings were extracted from the official SDK
 classes `GetSleepPointsForLS`, `GetHeartratesForLS`, `GetStressForLS` and
 `GetSpo2ForLS`. The read-only capture below confirms the request shapes.
 
+### Sleep stage encoding
+
+A sleep record's key `13` value is one of the SDK's `SleepPointState` values:
+
+| Value | State | Meaning |
+|---|---|---|
+| 0 | `Deep` | deep sleep |
+| 1 | `Light` | light sleep |
+| 2 | `Awake` | awake |
+| 3 | `PRE` | pre-sleep |
+| 5 | `REM` | REM sleep |
+| 16 | `Enter` | sleep session start |
+| 17 | `Exit` | sleep session end |
+| 18, 31, 32, 255 | other | preset / summary / activity / unknown |
+
+Sessions are delimited by `Enter`/`Exit` points. For each consecutive pair of
+points inside a session, the elapsed time belongs to the earlier point's stage.
+The app computes: deep + light + REM = asleep time, exit − enter = time in bed,
+and counts awake intervals for the awakening count. This mirrors the official
+SDK's `Sleep.addUp`; the test watch had no sleep records during discovery, so
+the first real overnight capture is still pending.
+
 ### On-device capture (2026-12-12)
 
 | Dataset | Count response | Data frames | Samples |
