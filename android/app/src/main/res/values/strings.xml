@@ -110,4 +110,6 @@
     <string name="sleep_stages">Sleep stages</string>
     <string name="recent_nights">Recent nights</string>
     <string name="duration_minutes">%1$d min</string>
+    <string name="sleep_summary">%1$s · %2$s</string>
+    <string name="dash_range">%1$s – %2$s</string>
 </resources>

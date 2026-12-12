@@ -110,4 +110,6 @@
     <string name="sleep_stages">Uyku evreleri</string>
     <string name="recent_nights">Son geceler</string>
     <string name="duration_minutes">%1$d dk</string>
+    <string name="sleep_summary">%1$s · %2$s</string>
+    <string name="dash_range">%1$s – %2$s</string>
 </resources>

@@ -28,14 +28,15 @@ fun ChartCard(title: String, spec: ChartSpec, modifier: Modifier = Modifier) {
     val format: @Composable (Float) -> String = { value ->
         if (spec.duration) formatDuration(value) else numberFormat.format(value)
     }
-    val headline = spec.headline?.let { value ->
+    val tooltipValue: @Composable (Float) -> String = { value ->
         when {
             spec.duration -> formatDuration(value)
             spec.percent -> stringResource(R.string.spo2_unit, value.toInt())
             spec.suffix != null -> "${format(value)} ${spec.suffix}"
             else -> format(value)
         }
-    } ?: "—"
+    }
+    val headline = spec.headline?.let { tooltipValue(it) } ?: "—"
 
     val totalLabel = stringResource(R.string.total)
     val averageLabel = stringResource(R.string.average)
@@ -80,6 +81,8 @@ fun ChartCard(title: String, spec: ChartSpec, modifier: Modifier = Modifier) {
                     labels = spec.labels,
                     color = spec.color,
                     bars = spec.bars,
+                    tooltipTitle = title,
+                    valueFormatter = tooltipValue,
                 )
             }
             if (stats.isNotEmpty()) {

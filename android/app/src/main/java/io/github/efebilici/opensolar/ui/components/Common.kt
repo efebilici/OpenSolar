@@ -7,6 +7,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,11 +47,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import io.github.efebilici.opensolar.R
+import io.github.efebilici.opensolar.ui.charts.nearestPointIndex
+import io.github.efebilici.opensolar.ui.charts.pointX
+import kotlin.math.roundToInt
 
 @Composable
 fun SectionTitle(
@@ -356,9 +371,10 @@ fun MetricChart(
     color: Color,
     modifier: Modifier = Modifier,
     bars: Boolean = false,
+    tooltipTitle: String? = null,
+    valueFormatter: @Composable (Float) -> String = { it.toString() },
 ) {
-    val data = if (points.size == 1) listOf(points.first(), points.first()) else points
-    if (data.size < 2) {
+    if (points.isEmpty()) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -374,108 +390,267 @@ fun MetricChart(
         return
     }
 
-    val min = data.min()
-    val max = data.max()
+    val min = points.min()
+    val max = points.max()
     val range = (max - min).takeIf { it > 0.0001f } ?: 1f
+    var selectedIndex by remember(points, labels) { mutableStateOf<Int?>(null) }
+    var chartSize by remember { mutableStateOf(IntSize.Zero) }
+    var tooltipSize by remember { mutableStateOf(IntSize.Zero) }
+    val haptics = LocalHapticFeedback.current
+    val onSurface = MaterialTheme.colorScheme.onSurface
+
+    fun select(index: Int) {
+        if (selectedIndex != index) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            selectedIndex = index
+        }
+    }
 
     Column(modifier = modifier) {
-        Canvas(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .height(160.dp)
+                .onSizeChanged { chartSize = it },
         ) {
-            val topPad = 10.dp.toPx()
-            val bottomPad = 10.dp.toPx()
-            val usable = size.height - topPad - bottomPad
-            val stepX = size.width / (data.size - 1)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(points, bars) {
+                        detectTapGestures { position ->
+                            if (points.isEmpty()) return@detectTapGestures
+                            val index = nearestPointIndex(
+                                position.x,
+                                size.width.toFloat(),
+                                points.size,
+                                bars,
+                            )
+                            if (selectedIndex == index) {
+                                selectedIndex = null
+                            } else {
+                                select(index)
+                            }
+                        }
+                    }
+                    .pointerInput(points, bars) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { position ->
+                                if (points.isNotEmpty()) {
+                                    select(
+                                        nearestPointIndex(
+                                            position.x,
+                                            size.width.toFloat(),
+                                            points.size,
+                                            bars,
+                                        ),
+                                    )
+                                }
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                if (points.isNotEmpty()) {
+                                    select(
+                                        nearestPointIndex(
+                                            change.position.x,
+                                            size.width.toFloat(),
+                                            points.size,
+                                            bars,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    },
+            ) {
+                val topPad = 10.dp.toPx()
+                val bottomPad = 10.dp.toPx()
+                val usable = size.height - topPad - bottomPad
+                val count = points.size
 
-            repeat(3) { index ->
-                val y = topPad + usable * (index + 1) / 4f
-                drawLine(
-                    color = Color.Gray.copy(alpha = 0.18f),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
-
-            val coordinates = data.mapIndexed { index, value ->
-                val normalized = (value - min) / range
-                Offset(
-                    x = stepX * index,
-                    y = topPad + usable * (1f - normalized),
-                )
-            }
-
-            if (bars) {
-                val barWidth = (size.width / data.size) * 0.5f
-                coordinates.forEach { point ->
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(point.x - barWidth / 2f, point.y),
-                        size = androidx.compose.ui.geometry.Size(
-                            width = barWidth,
-                            height = (size.height - bottomPad) - point.y,
-                        ),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(
-                            x = barWidth / 2f,
-                            y = barWidth / 2f,
-                        ),
+                repeat(3) { gridIndex ->
+                    val y = topPad + usable * (gridIndex + 1) / 4f
+                    drawLine(
+                        color = Color.Gray.copy(alpha = 0.18f),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                        strokeWidth = 1.dp.toPx(),
                     )
                 }
-            } else {
-                val line = Path().apply {
-                    moveTo(coordinates.first().x, coordinates.first().y)
-                    for (index in 1 until coordinates.size) {
-                        val previous = coordinates[index - 1]
-                        val current = coordinates[index]
-                        val midX = (previous.x + current.x) / 2f
-                        cubicTo(
-                            midX,
-                            previous.y,
-                            midX,
-                            current.y,
-                            current.x,
-                            current.y,
+
+                val coordinates = points.mapIndexed { index, value ->
+                    val normalized = ((value - min) / range).coerceIn(0f, 1f)
+                    Offset(
+                        x = pointX(index, count, size.width, bars),
+                        y = topPad + usable * (1f - normalized),
+                    )
+                }
+
+                selectedIndex?.let { selected ->
+                    if (selected in coordinates.indices) {
+                        val point = coordinates[selected]
+                        drawLine(
+                            color = color.copy(alpha = 0.35f),
+                            start = Offset(point.x, topPad),
+                            end = Offset(point.x, size.height - bottomPad),
+                            strokeWidth = 1.dp.toPx(),
                         )
                     }
                 }
-                val fill = Path().apply {
-                    addPath(line)
-                    lineTo(coordinates.last().x, size.height - bottomPad)
-                    lineTo(coordinates.first().x, size.height - bottomPad)
-                    close()
+
+                if (bars) {
+                    val slotWidth = size.width / count
+                    val barWidth = slotWidth * 0.55f
+                    val radius = androidx.compose.ui.geometry.CornerRadius(
+                        x = barWidth / 2f,
+                        y = barWidth / 2f,
+                    )
+                    coordinates.forEachIndexed { index, point ->
+                        drawRoundRect(
+                            color = if (index == selectedIndex) {
+                                color
+                            } else {
+                                color.copy(alpha = 0.55f)
+                            },
+                            topLeft = Offset(point.x - barWidth / 2f, point.y),
+                            size = androidx.compose.ui.geometry.Size(
+                                width = barWidth,
+                                height = (size.height - bottomPad) - point.y,
+                            ),
+                            cornerRadius = radius,
+                        )
+                    }
+                } else if (coordinates.size == 1) {
+                    drawCircle(
+                        color = color,
+                        radius = 5.dp.toPx(),
+                        center = coordinates.first(),
+                    )
+                } else {
+                    val line = Path().apply {
+                        moveTo(coordinates.first().x, coordinates.first().y)
+                        for (index in 1 until coordinates.size) {
+                            val previous = coordinates[index - 1]
+                            val current = coordinates[index]
+                            val midX = (previous.x + current.x) / 2f
+                            cubicTo(
+                                midX,
+                                previous.y,
+                                midX,
+                                current.y,
+                                current.x,
+                                current.y,
+                            )
+                        }
+                    }
+                    val fill = Path().apply {
+                        addPath(line)
+                        lineTo(coordinates.last().x, size.height - bottomPad)
+                        lineTo(coordinates.first().x, size.height - bottomPad)
+                        close()
+                    }
+                    drawPath(
+                        path = fill,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                color.copy(alpha = 0.30f),
+                                color.copy(alpha = 0.02f),
+                            ),
+                        ),
+                    )
+                    drawPath(
+                        path = line,
+                        color = color,
+                        style = Stroke(
+                            width = 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                    if (coordinates.size <= 24) {
+                        coordinates.forEach { point ->
+                            drawCircle(
+                                color = color,
+                                radius = 3.dp.toPx(),
+                                center = point,
+                            )
+                        }
+                    }
                 }
-                drawPath(
-                    path = fill,
-                    brush = Brush.verticalGradient(
-                        listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.02f)),
-                    ),
-                )
-                drawPath(
-                    path = line,
-                    color = color,
-                    style = Stroke(
-                        width = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    ),
-                )
-                if (coordinates.size <= 24) {
-                    coordinates.forEach { point ->
-                        drawCircle(color = color, radius = 3.dp.toPx(), center = point)
+
+                selectedIndex?.let { selected ->
+                    if (selected in coordinates.indices) {
+                        val point = coordinates[selected]
+                        drawCircle(
+                            color = onSurface,
+                            radius = 6.dp.toPx(),
+                            center = point,
+                        )
+                        drawCircle(
+                            color = color,
+                            radius = 4.dp.toPx(),
+                            center = point,
+                        )
                     }
                 }
             }
+
+            val selected = selectedIndex
+            if (selected != null && selected in points.indices) {
+                PinnedTooltip(
+                    title = tooltipTitle,
+                    value = valueFormatter(points[selected]),
+                    subtitle = labels.getOrNull(selected) ?: labels.lastOrNull().orEmpty(),
+                    accent = color,
+                    onDismiss = { selectedIndex = null },
+                    modifier = Modifier
+                        .offset {
+                            val chartWidth = chartSize.width.toFloat()
+                            val chartHeight = chartSize.height.toFloat()
+                            val topPad = 10.dp.toPx()
+                            val bottomPad = 10.dp.toPx()
+                            val normalized = ((points[selected] - min) / range)
+                                .coerceIn(0f, 1f)
+                            val pointX = pointX(
+                                selected,
+                                points.size,
+                                chartWidth,
+                                bars,
+                            )
+                            val pointY = topPad +
+                                (chartHeight - topPad - bottomPad) * (1f - normalized)
+                            val x = (pointX - tooltipSize.width / 2f).coerceIn(
+                                0f,
+                                (chartWidth - tooltipSize.width).coerceAtLeast(0f),
+                            )
+                            val above = pointY - tooltipSize.height - 12.dp.toPx()
+                            val y = if (above >= 0f) {
+                                above
+                            } else {
+                                (pointY + 12.dp.toPx()).coerceAtMost(
+                                    (chartHeight - tooltipSize.height)
+                                        .coerceAtLeast(0f),
+                                )
+                            }
+                            IntOffset(x.roundToInt(), y.roundToInt())
+                        }
+                        .onSizeChanged { tooltipSize = it },
+                )
+            }
         }
+
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             val shown = when {
+                labels.isEmpty() -> emptyList()
                 labels.size <= 3 -> labels
-                else -> listOf(labels.first(), labels[labels.size / 2], labels.last())
+                else -> listOf(
+                    labels.first(),
+                    labels[labels.size / 2],
+                    labels.last(),
+                )
             }
             shown.forEach { label ->
                 Text(

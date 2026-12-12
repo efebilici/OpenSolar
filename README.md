@@ -21,7 +21,7 @@ permission**.
 Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
-## Features (v2.0.0-alpha2)
+## Features (v2.0.0-alpha3)
 
 - **Pairing**: scan for nearby devices and connect explicitly; no hidden
   auto-connect to the first device found.
@@ -31,10 +31,14 @@ included too.
   a local Room database and de-duplicated by timestamp.
 - **Metric detail pages**: tap Steps, heart rate, SpO2 or stress to open a
   full-screen chart with 1-day / 7-day / 30-day ranges and summary statistics.
+- **Interactive charts**: tap any chart point (or drag across the line/bar) to
+  pin a tooltip with the exact value and time/bucket; tap the same point again
+  or the × to dismiss. Bar charts highlight the selected bar.
 - **Sleep screen**: sessions are aggregated from the watch's `Enter`/`Exit`
   markers with Deep / Light / REM / Awake stages, a colour stage timeline,
-  stage totals and awakening count. Shows a friendly empty state until the
-  watch records a night.
+  stage totals and awakening count. Tapping a stage segment pins its stage,
+  duration and time range. Shows a friendly empty state until the watch
+  records a night.
 - **Trends**: 1-day / 7-day / 30-day charts for steps, heart rate, SpO2, sleep
   and stress with totals and min/avg/max summaries.
 - **Device screen**: firmware version, battery, last sync, manual sync,
@@ -159,7 +163,7 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **28 tests, 0 failures**:
+Current result: **35 tests, 0 failures**:
 
 - `RawProtocolTest` (15): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
@@ -167,6 +171,8 @@ Current result: **28 tests, 0 failures**:
 - `ProtocolTest` (9): the legacy Realtek frame checksum/CRC and protobuf codec.
 - `SleepAggregatorTest` (4): Enter/Exit session splitting, stage durations,
   fallback without markers, and empty input.
+- `ChartMathTest` (7): line/bar point positions, nearest-point hit testing,
+  sleep interval hit testing and interval-centre fractions.
 
 Real-device test status on the LS18:
 
@@ -177,8 +183,11 @@ Real-device test status on the LS18:
 - [x] Auto-sync on connect; manual sync; de-duplication.
 - [x] Trends charts from local history (including SpO2 and stress).
 - [x] Metric detail pages for steps, heart rate, SpO2 and stress.
+- [x] Interactive chart tooltips: tap to pin, drag to scrub, tap again/× to
+      dismiss; bar charts highlight the selected bar.
 - [x] Sleep aggregation and stage-timeline screen (verified with controlled
       test data; the local database was restored afterwards).
+- [x] Sleep stage-segment tooltips (stage, duration and time range).
 - [x] English/Turkish switch and light/dark themes.
 - [ ] Real overnight sleep records from the watch (the test watch has not been
       worn for a full night yet).

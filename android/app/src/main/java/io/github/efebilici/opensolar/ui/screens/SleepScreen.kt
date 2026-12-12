@@ -2,6 +2,8 @@ package io.github.efebilici.opensolar.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,14 +28,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -44,7 +53,9 @@ import io.github.efebilici.opensolar.R
 import io.github.efebilici.opensolar.domain.SleepSession
 import io.github.efebilici.opensolar.domain.SleepStage
 import io.github.efebilici.opensolar.ui.components.formatDuration
+import io.github.efebilici.opensolar.ui.charts.intervalIndexAt
 import io.github.efebilici.opensolar.ui.components.DetailHeader
+import io.github.efebilici.opensolar.ui.components.PinnedTooltip
 import io.github.efebilici.opensolar.ui.components.SectionTitle
 import java.time.Instant
 import java.time.ZoneId
@@ -137,15 +148,25 @@ private fun LatestSleepCard(
                 style = MaterialTheme.typography.displayLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            val inBedText = stringResource(R.string.time_in_bed) + " " +
+                formatDuration(session.inBedSeconds / 60f)
             Text(
-                text = "${stringResource(R.string.asleep)} · " +
-                    "${stringResource(R.string.time_in_bed)} " +
-                    formatDuration(session.inBedSeconds / 60f),
+                text = stringResource(
+                    R.string.sleep_summary,
+                    stringResource(R.string.asleep),
+                    inBedText,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(18.dp))
-            StageTimeline(session = session, height = 28.dp)
+            StageTimeline(
+                session = session,
+                height = 28.dp,
+                zone = zone,
+                locale = locale,
+                interactive = true,
+            )
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -216,7 +237,12 @@ private fun SleepSessionCard(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            StageTimeline(session = session, height = 12.dp)
+            StageTimeline(
+                session = session,
+                height = 12.dp,
+                zone = zone,
+                locale = locale,
+            )
         }
     }
 }
@@ -225,28 +251,148 @@ private fun SleepSessionCard(
 private fun StageTimeline(
     session: SleepSession,
     height: Dp,
+    zone: ZoneId,
+    locale: Locale,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = false,
+) {
+    if (!interactive) {
+        StageBar(session = session, height = height, modifier = modifier)
+        return
+    }
+
+    var selectedIndex by remember(session) { mutableStateOf<Int?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val outline = MaterialTheme.colorScheme.onSurface
+    val intervals = session.intervals
+
+    fun select(index: Int) {
+        if (selectedIndex != index) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            selectedIndex = index
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(height / 2))
+                .pointerInput(intervals) {
+                    detectTapGestures { position ->
+                        val index = intervalIndexAt(
+                            position.x,
+                            size.width.toFloat(),
+                            intervals,
+                        ) ?: return@detectTapGestures
+                        if (selectedIndex == index) {
+                            selectedIndex = null
+                        } else {
+                            select(index)
+                        }
+                    }
+                }
+                .pointerInput(intervals) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { position ->
+                            intervalIndexAt(
+                                position.x,
+                                size.width.toFloat(),
+                                intervals,
+                            )?.let(::select)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            intervalIndexAt(
+                                change.position.x,
+                                size.width.toFloat(),
+                                intervals,
+                            )?.let(::select)
+                        },
+                    )
+                },
+        ) {
+            drawStageBar(
+                session = session,
+                selectedIndex = selectedIndex,
+                outline = outline,
+            )
+        }
+
+        val selected = selectedIndex
+        val interval = selected?.let { intervals.getOrNull(it) }
+        if (interval != null) {
+            Spacer(Modifier.height(8.dp))
+            PinnedTooltip(
+                title = stageLabel(interval.stage),
+                value = formatDuration(
+                    (interval.endSeconds - interval.startSeconds) / 60f,
+                ),
+                subtitle = stringResource(
+                    R.string.dash_range,
+                    sessionTime(interval.startSeconds, zone, locale),
+                    sessionTime(interval.endSeconds, zone, locale),
+                ),
+                accent = stageColor(interval.stage),
+                onDismiss = { selectedIndex = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StageBar(
+    session: SleepSession,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val total = (session.endSeconds - session.startSeconds).coerceAtLeast(1)
+    val outline = MaterialTheme.colorScheme.onSurface
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(height / 2)),
     ) {
-        drawRect(OtherColor.copy(alpha = 0.25f))
-        var x = 0f
-        session.intervals.forEach { interval ->
-            val width = (interval.endSeconds - interval.startSeconds).toFloat() / total * size.width
-            if (width <= 0f) return@forEach
+        drawStageBar(session = session, selectedIndex = null, outline = outline)
+    }
+}
+
+private fun DrawScope.drawStageBar(
+    session: SleepSession,
+    selectedIndex: Int?,
+    outline: Color,
+) {
+    drawRect(OtherColor.copy(alpha = 0.25f))
+    val total = (session.endSeconds - session.startSeconds).coerceAtLeast(1)
+    var x = 0f
+    session.intervals.forEachIndexed { index, interval ->
+        val width = (interval.endSeconds - interval.startSeconds).toFloat() / total * size.width
+        if (width <= 0f) return@forEachIndexed
+        drawRect(
+            color = stageColor(interval.stage),
+            topLeft = Offset(x, 0f),
+            size = Size(width, size.height),
+        )
+        if (index == selectedIndex) {
             drawRect(
-                color = stageColor(interval.stage),
+                color = outline.copy(alpha = 0.85f),
                 topLeft = Offset(x, 0f),
                 size = Size(width, size.height),
+                style = Stroke(width = 2.dp.toPx()),
             )
-            x += width
         }
+        x += width
     }
+}
+
+@Composable
+private fun stageLabel(stage: SleepStage): String = when (stage) {
+    SleepStage.DEEP -> stringResource(R.string.deep_sleep)
+    SleepStage.LIGHT -> stringResource(R.string.light_sleep)
+    SleepStage.REM -> stringResource(R.string.rem_sleep)
+    SleepStage.AWAKE -> stringResource(R.string.awake)
+    SleepStage.OTHER -> stringResource(R.string.unknown)
 }
 
 @Composable
@@ -334,10 +480,10 @@ private fun sessionDate(seconds: Long, zone: ZoneId, locale: Locale): String =
         .atZone(zone)
         .format(DateTimeFormatter.ofPattern("EEE, d MMM", locale))
 
+@Composable
 private fun sessionRange(session: SleepSession, zone: ZoneId, locale: Locale): String {
     val start = Instant.ofEpochSecond(session.startSeconds).atZone(zone)
     val end = Instant.ofEpochSecond(session.endSeconds).atZone(zone)
-    val date = DateTimeFormatter.ofPattern("d MMM HH:mm", locale)
-    val time = DateTimeFormatter.ofPattern("d MMM HH:mm", locale)
-    return "${start.format(date)} – ${end.format(time)}"
+    val pattern = DateTimeFormatter.ofPattern("d MMM HH:mm", locale)
+    return stringResource(R.string.dash_range, start.format(pattern), end.format(pattern))
 }
