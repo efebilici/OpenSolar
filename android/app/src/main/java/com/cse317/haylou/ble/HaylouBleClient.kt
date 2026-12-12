@@ -57,14 +57,23 @@ class HaylouBleClient(
     private val writeQueue = ArrayDeque<ByteArray>()
     private var descriptorWriteInProgress = false
     private var characteristicWriteInProgress = false
+    private var writeCooldown = false
+    private var writeRetries = 0
     private var ready = false
     private var manualDisconnect = false
     private var reconnectAttempts = 0
     private var lastDevice: BluetoothDevice? = null
     private var metrics = WatchMetrics()
     private var rxBuffer = ByteArray(0)
+    private var rawRxBuffer = ByteArray(0)
+    private var rawMode = false
     private var pollTick = 0
     private var polling = false
+    private var sportPollActive = false
+    private var awaitingSportCount = false
+    private var sportStepsTotal = 0L
+    private var sportStartMillis = 0L
+    private var sportEndMillis = 0L
 
     private val scanTimeout = Runnable {
         stopScan()
@@ -96,10 +105,23 @@ class HaylouBleClient(
         override fun run() {
             if (!ready) return
             pollTick++
-            send(Protocol.buildHeartRateRequest())
-            if (pollTick % 6 == 0) send(Protocol.buildBatteryRequest())
-            if (pollTick % 12 == 0) send(Protocol.buildStepsRequest())
+            if (rawMode) {
+                if (pollTick % 3 == 0) sendRaw(RawProtocol.battery())
+                sendRaw(RawProtocol.newestHeartRate())
+                if (pollTick % 6 == 0) requestSteps()
+            } else {
+                send(Protocol.buildHeartRateRequest())
+                if (pollTick % 6 == 0) send(Protocol.buildBatteryRequest())
+                if (pollTick % 12 == 0) send(Protocol.buildStepsRequest())
+            }
             handler.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    private val sportDataFallback = Runnable {
+        if (ready && sportPollActive && awaitingSportCount) {
+            listener.onLog("sport count timed out; requesting data anyway")
+            sendSportDataRequest()
         }
     }
 
@@ -151,21 +173,40 @@ class HaylouBleClient(
                 listener.onState(State.ERROR, "Service discovery failed: $status")
                 return
             }
-            val service = gatt.getService(Protocol.WRITE_SERVICE)
-            if (service == null) {
+            val realtekService = gatt.getService(Protocol.WRITE_SERVICE)
+            val rawService = gatt.getService(RawProtocol.SERVICE)
+            rawMode = false
+            writeCharacteristic = null
+            notifyCharacteristics.clear()
+
+            if (realtekService != null) {
+                writeCharacteristic = realtekService.getCharacteristic(Protocol.WRITE_CHARACTERISTIC)
+                if (writeCharacteristic == null) {
+                    listener.onState(State.ERROR, "Realtek write characteristic 0x02FF not found.")
+                    return
+                }
+            } else if (rawService != null) {
+                rawMode = true
+                writeCharacteristic = rawService.getCharacteristic(RawProtocol.WRITE)
+                if (writeCharacteristic == null) {
+                    listener.onState(State.ERROR, "0x6006 write characteristic 0x8001 not found.")
+                    return
+                }
+                listener.onLog("using 0x6006 raw protocol")
+            } else {
                 listener.onState(
                     State.ERROR,
-                    "Realtek 0x01FF service not found. This firmware may use the 0x6006 protocol.",
+                    "Neither 0x01FF nor 0x6006 service found.",
                 )
                 dumpServices(gatt)
                 return
             }
-            writeCharacteristic = service.getCharacteristic(Protocol.WRITE_CHARACTERISTIC)
-            notifyCharacteristics.clear()
+
             // Notify characteristics may live in a different service, so search all
-            // discovered services by UUID instead of assuming they share 0x01FF.
+            // discovered services by UUID instead of assuming they share a service.
+            val notifyUuids = if (rawMode) RawProtocol.NOTIFY else Protocol.NOTIFY_CHARACTERISTICS
             for (candidateService in gatt.services) {
-                for (uuid in Protocol.NOTIFY_CHARACTERISTICS) {
+                for (uuid in notifyUuids) {
                     candidateService.getCharacteristic(uuid)?.let { characteristic ->
                         if (notifyCharacteristics.none { it.uuid == characteristic.uuid }) {
                             notifyCharacteristics.add(characteristic)
@@ -173,21 +214,23 @@ class HaylouBleClient(
                     }
                 }
             }
-            if (writeCharacteristic == null) {
-                listener.onState(State.ERROR, "Write characteristic 0x02FF not found.")
-                return
-            }
             if (notifyCharacteristics.isEmpty()) {
-                listener.onState(State.ERROR, "No notify characteristic (0x03FF/0x05FF) found.")
+                listener.onState(State.ERROR, "No notify characteristics found.")
                 return
             }
             listener.onLog("write=${writeCharacteristic?.uuid}")
             notifyCharacteristics.forEach { listener.onLog("notify=${it.uuid}") }
 
-            listener.onState(State.DISCOVERING, "Requesting MTU...")
-            if (!gatt.requestMtu(247)) {
-                listener.onLog("requestMtu returned false; continuing with default MTU")
+            if (rawMode) {
+                // Raw 0x6006 frames are tiny; default MTU is sufficient.
+                listener.onState(State.DISCOVERING, "Enabling notifications...")
                 enableNotifications()
+            } else {
+                listener.onState(State.DISCOVERING, "Requesting MTU...")
+                if (!gatt.requestMtu(247)) {
+                    listener.onLog("requestMtu returned false; continuing with default MTU")
+                    enableNotifications()
+                }
             }
         }
 
@@ -221,10 +264,15 @@ class HaylouBleClient(
         ) {
             handler.removeCallbacks(writeTimeout)
             characteristicWriteInProgress = false
+            writeCooldown = true
+            writeRetries = 0
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 listener.onLog("write failed: status $status")
             }
-            drainWriteQueue()
+            handler.postDelayed({
+                writeCooldown = false
+                drainWriteQueue()
+            }, 60L)
         }
 
         @Deprecated("Deprecated in API 33")
@@ -280,9 +328,15 @@ class HaylouBleClient(
             listener.onLog("not ready")
             return
         }
-        send(Protocol.buildBatteryRequest())
-        send(Protocol.buildStepsRequest())
-        send(Protocol.buildHeartRateRequest())
+        if (rawMode) {
+            sendRaw(RawProtocol.battery())
+            sendRaw(RawProtocol.newestHeartRate())
+            requestSteps()
+        } else {
+            send(Protocol.buildBatteryRequest())
+            send(Protocol.buildStepsRequest())
+            send(Protocol.buildHeartRateRequest())
+        }
     }
 
     fun disconnect() {
@@ -386,10 +440,23 @@ class HaylouBleClient(
         ready = true
         reconnectAttempts = 0
         listener.onState(State.READY, "Ready")
-        // Initial snapshot, then the periodic poll loop.
-        send(Protocol.buildBatteryRequest())
-        send(Protocol.buildStepsRequest())
-        send(Protocol.buildHeartRateRequest())
+        if (rawMode) {
+            sendRaw(RawProtocol.setDeviceTime())
+            sendRaw(RawProtocol.deviceInfo())
+            sendRaw(RawProtocol.userInfo())
+            sendRaw(RawProtocol.bindState())
+            handler.postDelayed({
+                if (!ready || !rawMode) return@postDelayed
+                sendRaw(RawProtocol.battery())
+                sendRaw(RawProtocol.newestHeartRate())
+                requestSteps()
+            }, 1_500L)
+        } else {
+            // Initial snapshot, then the periodic poll loop.
+            send(Protocol.buildBatteryRequest())
+            send(Protocol.buildStepsRequest())
+            send(Protocol.buildHeartRateRequest())
+        }
         startPolling()
     }
 
@@ -417,9 +484,35 @@ class HaylouBleClient(
         }, delay)
     }
 
+    private fun requestSteps() {
+        if (!ready) return
+        sportPollActive = true
+        awaitingSportCount = true
+        sportStepsTotal = 0
+        sportEndMillis = System.currentTimeMillis()
+        sportStartMillis = java.time.LocalDate.now()
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        handler.removeCallbacks(sportDataFallback)
+        sendRaw(RawProtocol.sportCount(sportStartMillis, sportEndMillis))
+        handler.postDelayed(sportDataFallback, SPORT_COUNT_TIMEOUT_MS)
+    }
+
+    private fun sendSportDataRequest() {
+        if (!ready || !sportPollActive) return
+        awaitingSportCount = false
+        handler.removeCallbacks(sportDataFallback)
+        sendRaw(RawProtocol.sportData(sportStartMillis, sportEndMillis))
+    }
+
     private fun send(payload: ByteArray) {
         if (!ready) return
-        val frame = Protocol.buildFrame(payload)
+        sendRaw(Protocol.buildFrame(payload))
+    }
+
+    private fun sendRaw(frame: ByteArray) {
+        if (!ready) return
         writeQueue.add(frame)
         listener.onLog("-> ${frame.toHex()}")
         drainWriteQueue()
@@ -429,7 +522,7 @@ class HaylouBleClient(
     private fun drainWriteQueue() {
         val localGatt = gatt ?: return
         val characteristic = writeCharacteristic ?: return
-        if (characteristicWriteInProgress) return
+        if (characteristicWriteInProgress || writeCooldown) return
         val frame = writeQueue.poll() ?: return
         val type = if (
             characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
@@ -453,18 +546,52 @@ class HaylouBleClient(
         if (!started) {
             handler.removeCallbacks(writeTimeout)
             characteristicWriteInProgress = false
-            listener.onLog("writeCharacteristic failed")
-        } else if (type == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) {
-            // No onCharacteristicWrite callback is guaranteed for a
-            // write-without-response, so pace the next frame ourselves.
-            handler.removeCallbacks(writeTimeout)
-            characteristicWriteInProgress = false
-            handler.postDelayed({ drainWriteQueue() }, 80L)
+            writeCooldown = true
+            if (writeRetries < 3) {
+                writeRetries++
+                writeQueue.addFirst(frame)
+                listener.onLog("write busy; retry $writeRetries")
+                handler.postDelayed({
+                    writeCooldown = false
+                    drainWriteQueue()
+                }, 120L)
+            } else {
+                writeRetries = 0
+                listener.onLog("writeCharacteristic failed permanently")
+                handler.postDelayed({
+                    writeCooldown = false
+                    drainWriteQueue()
+                }, 120L)
+            }
+        } else {
+            writeRetries = 0
+            if (type == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) {
+                // No onCharacteristicWrite callback is guaranteed for a
+                // write-without-response, so pace the next frame ourselves.
+                handler.removeCallbacks(writeTimeout)
+                characteristicWriteInProgress = false
+                writeCooldown = true
+                handler.postDelayed({
+                    writeCooldown = false
+                    drainWriteQueue()
+                }, 100L)
+            }
         }
     }
 
     private fun handleNotification(uuid: java.util.UUID, value: ByteArray) {
         listener.onLog("<- $uuid ${value.toHex()}")
+        if (rawMode) {
+            rawRxBuffer += value
+            val result = RawProtocol.extractFrames(rawRxBuffer)
+            rawRxBuffer = result.remainder
+            for (frame in result.frames) {
+                listener.onLog("frame ${RawProtocol.describe(frame)}")
+                applyRawFrame(frame)
+            }
+            return
+        }
+
         rxBuffer += value
         val result = Protocol.extractFrames(rxBuffer)
         rxBuffer = result.remainder
@@ -476,6 +603,125 @@ class HaylouBleClient(
                 listener.onLog("decode failed: ${exception.message}")
             }
         }
+    }
+
+    private fun applyRawFrame(frame: ByteArray) {
+        if (frame.size < 6) return
+        val cmd0 = frame[1].toInt() and 0xFF
+        val cmd1 = frame[2].toInt() and 0xFF
+        val length = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+        val payloadEnd = (5 + length).coerceAtMost(frame.size - 1)
+        val payload = frame.copyOfRange(5, payloadEnd)
+        val values = payload.map { it.toInt() and 0xFF }
+
+        var changed = false
+        when {
+            cmd0 == 0x08 -> {
+                val battery = RawProtocol.batteryPercent(frame) ?: values.lastOrNull { it in 1..100 }
+                if (battery != null) {
+                    metrics = metrics.copy(
+                        batteryPercent = battery,
+                        lastUpdatedMillis = System.currentTimeMillis(),
+                    )
+                    changed = true
+                }
+            }
+
+            cmd0 == 0x62 && cmd1 == 0x80 -> {
+                val hr = values.getOrNull(6)?.takeIf { it in 30..220 }
+                if (hr != null) {
+                    metrics = metrics.copy(
+                        heartRate = hr,
+                        lastUpdatedMillis = System.currentTimeMillis(),
+                    )
+                    changed = true
+                }
+            }
+
+            cmd0 == 0x16 && values.size >= 2 -> {
+                val hr = values.lastOrNull { it in 30..220 }
+                if (hr != null) {
+                    metrics = metrics.copy(
+                        heartRate = hr,
+                        lastUpdatedMillis = System.currentTimeMillis(),
+                    )
+                    changed = true
+                }
+            }
+
+            cmd0 == 0xE0 && cmd1 == 0x71 -> {
+                var index = 0
+                while (index + 2 <= values.size) {
+                    val type = values[index]
+                    val unitLength = values[index + 1]
+                    val start = index + 2
+                    val end = start + unitLength
+                    if (end > values.size) break
+                    if (unitLength == 1) {
+                        val value = values[start]
+                        if (value in 30..220) {
+                            metrics = metrics.copy(
+                                heartRate = value,
+                                lastUpdatedMillis = System.currentTimeMillis(),
+                            )
+                            changed = true
+                        }
+                    } else if (type == 11 && unitLength == 15) {
+                        val unit = payload.copyOfRange(start, end)
+                        val steps = RawProtocol.leIntPublic(unit, 4, 4)
+                        if (steps > 0) {
+                            metrics = metrics.copy(
+                                steps = steps.toInt(),
+                                lastUpdatedMillis = System.currentTimeMillis(),
+                            )
+                            changed = true
+                        }
+                    }
+                    index = end
+                }
+            }
+
+            cmd0 == 0x52 && cmd1 == 0x80 -> {
+                listener.onLog("activity num payload=${payload.joinToString(" ") { "%02X".format(it) }}")
+            }
+
+            cmd0 == 0x03 && cmd1 == 0x80 -> {
+                listener.onLog("device info payload=${payload.joinToString(" ") { "%02X".format(it) }}")
+            }
+
+            cmd0 == 0x30 && cmd1 == 0x80 -> {
+                listener.onLog("user info payload=${payload.joinToString(" ") { "%02X".format(it) }}")
+            }
+
+            cmd0 == 0xBE -> {
+                if (!sportPollActive) {
+                    listener.onLog("sport frame ignored cmd1=$cmd1 len=${payload.size}")
+                } else if (awaitingSportCount) {
+                    val counts = RawProtocol.sportCounts(payload)
+                    if (counts == null) {
+                        listener.onLog("sport count parse failed len=${payload.size}")
+                        sendSportDataRequest()
+                    } else {
+                        val (sport, active) = counts
+                        listener.onLog("sport counts sport=$sport active=$active")
+                        sendSportDataRequest()
+                    }
+                } else {
+                    val frameSteps = RawProtocol.sumSportSteps(payload)
+                    sportStepsTotal += frameSteps
+                    listener.onLog(
+                        "sport frame cmd1=$cmd1 len=${payload.size} " +
+                            "steps+=$frameSteps total=$sportStepsTotal",
+                    )
+                    metrics = metrics.copy(
+                        steps = sportStepsTotal.toInt(),
+                        lastUpdatedMillis = System.currentTimeMillis(),
+                    )
+                    changed = true
+                }
+            }
+        }
+        if (changed) listener.onMetrics(metrics)
     }
 
     private fun applyDecoded(decoded: Protocol.Decoded, payload: ByteArray) {
@@ -518,6 +764,7 @@ class HaylouBleClient(
     private fun closeGatt() {
         handler.removeCallbacks(descriptorTimeout)
         handler.removeCallbacks(writeTimeout)
+        handler.removeCallbacks(sportDataFallback)
         gatt?.close()
         gatt = null
         writeCharacteristic = null
@@ -526,7 +773,14 @@ class HaylouBleClient(
         writeQueue.clear()
         descriptorWriteInProgress = false
         characteristicWriteInProgress = false
+        writeCooldown = false
+        writeRetries = 0
         rxBuffer = ByteArray(0)
+        rawRxBuffer = ByteArray(0)
+        rawMode = false
+        sportPollActive = false
+        awaitingSportCount = false
+        sportStepsTotal = 0
     }
 
     @SuppressLint("MissingPermission")
@@ -549,6 +803,7 @@ class HaylouBleClient(
     companion object {
         private const val SCAN_TIMEOUT_MS = 15_000L
         private const val POLL_INTERVAL_MS = 3_000L
+        private const val SPORT_COUNT_TIMEOUT_MS = 500L
         private const val MAX_RECONNECT_ATTEMPTS = 5
     }
 }

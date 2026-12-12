@@ -1,37 +1,228 @@
 # LS18 protocol discovery notes
 
-Status: **static analysis complete for the official app; on-watch verification
-pending.** Every wire-level claim below still needs one successful exchange
-with the real watch.
+Status: **verified on the physical watch on 2026-12-12.** Every command listed
+under "Verified protocol" was observed on the wire, and the displayed values
+were checked against the watch. The earlier Realtek/protobuf analysis is kept
+at the end as historical context; that protocol is **not** used by this unit.
 
-## Device / apps
+## Device
 
 | Item | Value |
 |---|---|
 | Model | `LS18`, marketed as **HAYLOU Solar Pro** |
+| Advertised name | `HAYLOU Solar Pro` |
 | Official app | `com.yingsheng.hayloufun` v4.0.10 |
-| Third-party app | `hu.tiborsosdevs.haylou.hello` v3.7.19 |
-| Chipset family | Realtek (`librtbt828.so`, `libRtkAesJni.so` in the APK) |
+| Third-party reference | Hello Haylou v3.7.19 (`c8.v3` = LS18) |
 
-## Official app protocol (Haylou Fun)
+## GATT
 
-The LS18 handler in Haylou Fun is `ij.c`. It is a protobuf protocol over the
-Realtek vendor GATT service.
-
-### GATT
+The watch exposes the `0x6006` vendor service and does **not** expose the
+Realtek `0x01FF` service.
 
 | Purpose | UUID |
 |---|---|
-| Write service | `000001ff-3c17-d293-8e48-14fe2e4da212` |
-| Write characteristic | `000002ff-3c17-d293-8e48-14fe2e4da212` |
-| Notify characteristic | `000003ff-3c17-d293-8e48-14fe2e4da212` |
-| Notify characteristic | `000005ff-3c17-d293-8e48-14fe2e4da212` |
+| Service | `00006006-0000-1000-8000-00805f9b34fb` |
+| Write characteristic | `00008001-0000-1000-8000-00805f9b34fb` |
+| Notify characteristic | `00008002-0000-1000-8000-00805f9b34fb` |
+| Notify characteristic | `00008004-0000-1000-8000-00805f9b34fb` |
 
-Do **not** use the `00001530` / `1531` / `1532` OTA service.
+Responses for the commands below arrived on `00008002`. The app subscribes to
+both notify characteristics.
 
-### Frame
+## Frame format
 
-From `kj.v.D` and `ij.b.a`:
+```
+6F <cmd0> <cmd1> <payload_len LE16> <payload...> 8F
+```
+
+- `6F` = header, `8F` = trailer.
+- Payload starts at index 5, total frame size is `6 + payloadLen`.
+- Requests use `cmd1 = 0x70`; most responses use `cmd1 = 0x80`.
+- A generic acknowledgement is:
+
+```
+6F 01 81 02 00 <cmd0> <status> 8F      status 00 = accepted
+```
+
+Multi-frame responses (step records) are separate complete `6F ... 8F` frames
+that share `cmd0`; the app buffers partial BLE notifications until each frame is
+complete and then parses the payload.
+
+## Connection initialization
+
+The official SDK performs these read-only (except the clock sync) queries after
+connecting. The LS18 accepts them without a bind operation.
+
+| Step | Request | Observed response |
+|---|---|---|
+| Clock sync | `6F 04 71 0C 00 07 EA 0C 0C 0F 10 2F 01 00 01 03 00 8F` | ack `6F 01 81 02 00 04 00 8F` |
+| Device info | `6F 03 70 01 00 08 8F` | `6F 03 80 45 00 ... 8F` |
+| User info | `6F 30 70 01 00 00 8F` | `6F 30 80 05 00 00 15 B9 28 05 8F` |
+| Bind state | `6F 94 71 01 00 00 8F` | ack `6F 01 81 02 00 94 00 8F` |
+
+### Clock sync payload
+
+`6F 04 71 0C 00` followed by 12 payload bytes:
+
+```
+year_hi year_lo month day hour minute second 24h(01) 00 tzSign tzHours tzMinutes
+```
+
+`tzSign = 01` for UTC+ offsets. The payload above is
+`2026-12-12 14:59:08`, UTC+3, 24-hour format.
+
+### Device info payload
+
+The response payload is `08` + TLV units + `00`, where each unit is
+`<type> <len> <data>`. Decoding the observed payload using the SDK's field
+types (`ValueUnit`):
+
+| Type | Data | Meaning |
+|---|---|---|
+| 1 | `01 00 00` | firmware V=1.0.0 |
+| 2 | `00 08` | firmware R=0.8 |
+| 3 | `00 05` | firmware T=0.5 |
+| 4 | `00 00` | firmware H=0.0 |
+| 5 | `02` | firmware B=02 |
+| 7, 10–14 | 4 bytes each | feature/version values |
+| 8, 9 | 4 bytes each | feature values |
+
+So the watch reported firmware **V1.0.0R0.8T0.5H0.0B02**.
+
+### User info payload
+
+`00 15 B9 28 05` — first byte `00`, then a 32-bit value `0x0528B915`; the exact
+field meaning was not needed for this project. The app only logs it.
+
+## Verified metrics
+
+### Battery
+
+Request:
+
+```
+6F 08 70 01 00 00 8F
+```
+
+Responses observed:
+
+```
+6F 08 80 01 00 51 8F      -> 0x51 = 81 %
+6F 08 80 01 00 52 8F      -> 0x52 = 82 %
+```
+
+The single payload byte is the battery percentage directly; no scaling.
+
+### Heart rate
+
+Request (`GetNewestHeartrate`):
+
+```
+6F 62 70 01 00 01 8F
+```
+
+Response:
+
+```
+6F 62 80 07 00 01 05 19 3B 1D 6B 65 8F
+```
+
+Payload: `01 05 <timestamp LE32> <bpm>`. The last byte (`0x65`) is the heart
+rate: **101 bpm**. The app reads payload byte 6 and accepts values in 30–220.
+
+### Daily steps (LS sport records)
+
+The LS-series firmware uses command `0xBE` (the older `0xBD` step commands from
+other Haylou firmware families are ignored). Two requests share one format:
+
+```
+6F BE 70 0B 00 <category> 01 08 <start LE32> <end LE32> 8F
+```
+
+| Category | Meaning | SDK class |
+|---|---|---|
+| `00` | record counts for the range | `GetSportNumForLS` |
+| `01` | sport/step records for the range | `GetSportsForLS` |
+
+`start`/`end` are Unix time **in seconds**, little-endian. Verified requests
+(today 00:00 → now):
+
+```
+6F BE 70 0B 00 00 01 08 50 64 1C 6B 31 3B 1D 6B 8F   (counts)
+6F BE 70 0B 00 01 01 08 50 64 1C 6B 31 3B 1D 6B 8F   (records)
+```
+
+Count response observed:
+
+```
+6F BE 80 04 00 01 02 01 00 8F
+```
+
+Payload `01 02 01 00` is a TLV unit: type 1 (sport count), length 2, value 1.
+The count is only used as a trigger; the app requests the records directly and
+also falls back after 500 ms if the count response is missed.
+
+Record response observed (one complete frame):
+
+```
+6F BE 80 1D 00 00 84 EE F4 D8 06 03 32 04 C0 3E 05 2C 06 00
+01 AC 08 03 F0 01 04 C0 3E 05 9F 01 06 02 8F
+```
+
+Payload (29 bytes):
+
+```
+00 84 EE F4 D8 06 03 32 04 C0 3E 05 2C 06 00
+01 AC 08 03 F0 01 04 C0 3E 05 9F 01 06 02
+```
+
+The payload is a stream of **alternating LEB128 key/value varints** (the SDK's
+`BytesUtils.varintFromBytes`):
+
+| Key | Meaning |
+|---|---|
+| 0 | absolute record time (seconds) |
+| 1 | time delta forward (seconds) |
+| 2 | time delta backward (seconds) |
+| 3 | **steps in this record** |
+| 4 | calories |
+| 5 | distance (metres) |
+| 6 | duration (seconds) |
+| 12 | activity state (used by the `active` dataset, not steps) |
+
+Decoding the frame above:
+
+| Record | Key 3 (steps) | Key 4 | Key 5 | Key 6 |
+|---|---|---|---|---|
+| 1 | **50** | 8000 | 44 | 0 |
+| 2 | **240** | 8000 | 159 | 2 |
+| 3 | **33** | 1000 | 21 | 1 |
+
+**Total = 50 + 240 + 33 = 323 steps**, which matched the watch's daily total and
+the app's dashboard (see `docs/screenshots/on-device-dashboard.png`).
+
+Later polls return the same records plus newer ones; the app recomputes the sum
+from scratch on every step poll, so the value never double-counts.
+
+## Application notes
+
+- GATT writes must be paced: the watch rejects a write while the previous one
+  is still in flight (`writeCharacteristic` returns false). The app queues one
+  frame at a time, waits for `onCharacteristicWrite` (or a fixed delay for
+  write-without-response), and retries a busy write up to three times.
+- Step responses arrive as multiple notifications; the frame length field makes
+  reassembly deterministic.
+- The watch keeps a single BLE connection. Another app (e.g. Haylou Fun) must be
+  disconnected for this app to connect.
+
+## Historical analysis: Realtek/protobuf protocol
+
+Haylou Fun 4.0.10 also contains a Realtek/protobuf path (`ij.c`, frame
+`7E 6D ...`), which the project initially assumed was the LS18 protocol. The
+tested LS18 does not expose that service, so `Protocol.kt` and `ProtocolTest`
+are kept only as a reference codec. Details:
+
+### Frames
 
 ```
 7E 6D <hint> <payload_len LE16> <crc16 LE16> <header_sum LE16> <protobuf>
@@ -40,38 +231,18 @@ From `kj.v.D` and `ij.b.a`:
 - `hint` = 3 for payloads below 2048 bytes.
 - `crc16` = CRC-16/CCITT-FALSE of the protobuf payload.
 - `header_sum` = sum of the first 7 bytes, little-endian.
-- The parser rejects a frame if the header bytes are not `7E 6D`, the sum does
-  not match, or the CRC does not match.
 
-### Protobuf message
+### Protobuf
 
-The payload is `PbApi.hl_cmds`. Relevant fields:
+Payload is `PbApi.hl_cmds`. Relevant fields/commands:
 
-| Field | Number | Type | Meaning |
+| Function | `cmd` | Request fields | Response fields |
 |---|---|---|---|
-| `cmd` | 1 | enum | command |
-| `response` | 2 | bool | request = false, response = true |
-| `seconds` | 3 | int32 | phone time |
-| `r_get_power_value` | 25 | message | battery response |
-| `set_hr_dur` | 36 | message | heart-rate request duration |
-| `r_get_step_count` | 40 | message | steps response |
-| `timezone` | 45 | int32 | UTC offset hours |
-| `r_get_ui_hrs` | 47 | message | heart-rate response |
+| Battery | 21 (`CMD_GET_POWER_VALUE`) | — | `r_get_power_t.m_power` |
+| Heart rate | 35 (`CMD_GET_REALTIME_HR`) | `m_hr_duration = 10` | `r_get_ui_hrs_t` |
+| Steps | 40 (`CMD_SYNC_STEP_COUNT`) | — | `r_get_step_count_t` |
 
-Command enum values:
-
-| Command | Value |
-|---|---|
-| `CMD_GET_DEVICE_INFO` | 2 |
-| `CMD_SYNC_SWITCH` | 5 |
-| `CMD_GET_POWER_VALUE` | 21 |
-| `CMD_GET_REALTIME_HR` | 35 |
-| `CMD_SYNC_STEP_COUNT` | 40 |
-| `CMD_GET_ACTIVE_RECORD_DATA` | 45 |
-| `CMD_GET_ACTIVE_CONNECTION_CHANNEL` | 102 |
-
-Exact request payloads produced by the official app's generated protobuf
-classes (with `seconds = 1700000000`, `timezone = 3`):
+Golden request payloads (with `seconds = 1700000000`, `timezone = 3`):
 
 ```
 battery: 08 15 10 00 18 80 E2 CF AA 06 E8 02 03
@@ -79,60 +250,21 @@ steps:   08 28 10 00 18 80 E2 CF AA 06 E8 02 03
 hr:      08 23 10 00 18 80 E2 CF AA 06 A2 02 02 08 0A E8 02 03
 ```
 
-Example battery frame:
+## Lessons from the investigation
 
-```
-7E 6D 03 0D 00 EB DF C5 02 08 15 10 00 18 80 E2 CF AA 06 E8 02 03
-```
-
-### Response layouts
-
-- Battery `r_get_power_t`: field 1 `m_err_code`, field 2 `m_power` (percent).
-- Steps `r_get_step_count_t`: 1 count, 2 time, 3 calories, 4 distance,
-  5 active duration, 6 active count.
-- Heart rate `r_get_ui_hrs_t`: 1 active, 2 max, 3 min, 4 last, 5 last
-  timestamp, 6 detect type, 7 active timestamp.
-
-The app's `syncRealHeartData()` sends one `CMD_GET_REALTIME_HR` request with
-`m_hr_duration = 10` and waits for the response, so polling once per second or
-every few seconds is a valid app-side approach. `CMD_SYNC_REALTIME_HR` may be
-a pushed variant; not yet tested.
-
-### Binding / security
-
-`ij.c.getSecretKey()` returns `null` and `xi.a.isSupportDataSecret()` defaults
-to `false`, so the normal path is unencrypted. Do not assume this is true for
-all firmware; the probe script reports if a response is missing.
-
-The official app has a `CMD_BIND_DEVICE` command, but it is not required for
-read-only queries until proven otherwise. **No bind command will be sent until
-the battery/steps probes are understood.**
-
-## Alternate protocol (Hello Haylou)
-
-Hello Haylou's LS18 class `c8.v3` extends `c8.s3` (LS16) and `c8.u2`. It uses
-the `00006006` service with:
-
-- write `00008001-...`
-- notify `00008002-...`
-- second notify `00008004-...`
-
-Its frame is `6F <cmd> <len> <payload> 8F`; candidate battery command is
-`6F 08 70 01 00 8F`, auth `6F 94 71 01 01 8F`. This is a fallback only: the
-official app is the better ground truth for the LS18.
-
-## Open questions
-
-1. Does the LS18 expose the Realtek `0x01FF/0x02FF` service or the
-   `0x6006/0x8001` service? The GATT scan decides this.
-2. Does the watch answer `CMD_GET_POWER_VALUE` without a bind/init exchange?
-3. Which notify characteristic carries the response (`0x03FF` or `0x05FF`)?
-4. Is live HR a response-only poll or does `CMD_SYNC_REALTIME_HR` push?
-5. Does this firmware enable data-secret encryption?
+1. The watch family is selected at runtime: try the Realtek `0x01FF` service,
+   else use the `0x6006` raw protocol. This LS18 only exposes `0x6006`.
+2. Command bytes must be taken from the correct protocol generation. `0xBD`
+   (older activity records) is silent on this firmware; `0xBE` is the LS-series
+   activity command.
+3. The LS step data is not fixed-size records; it is a varint key/value stream.
+4. Multi-frame responses must be reassembled by the frame length, not by BLE
+   notification boundaries.
 
 ## References
 
+- Local decompilation of Haylou Fun 4.0.10 (`com.huawo.sdk.bluetoothsdk`) and
+  Hello Haylou 3.7.19 (`c8.v3`, LS18) for interoperability.
 - Gadgetbridge GloryFit driver (different protocol family).
 - `eralpozcan/haylou-ls05` (Youcy/LS05-1, different family).
-- Local decompilation of Haylou Fun 4.0.10 and Hello Haylou 3.7.19 for
-  interoperability. No vendor code is copied into this project.
+- No vendor code is copied into this project.
