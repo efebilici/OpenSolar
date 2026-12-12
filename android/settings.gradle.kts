@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HaylouSolarPro"
+rootProject.name = "OpenSolar"
 include(":app")

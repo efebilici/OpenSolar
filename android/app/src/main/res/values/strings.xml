@@ -1,18 +1,99 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Haylou Solar Pro</string>
-    <string name="title">HAYLOU SOLAR PRO</string>
-    <string name="subtitle">BLE health bridge</string>
-    <string name="status_idle">Not connected</string>
-    <string name="status_hint">Press scan and keep the watch nearby</string>
-    <string name="battery_label">BATTERY</string>
-    <string name="steps_label">STEPS</string>
-    <string name="heart_label">HEART RATE</string>
-    <string name="placeholder">—</string>
-    <string name="scan">Scan &amp; connect</string>
-    <string name="refresh">Refresh</string>
+    <string name="app_name">OpenSolar</string>
+    <string name="app_tagline">Open health for your wrist</string>
+    <string name="app_disclaimer">Unofficial app. Not affiliated with Haylou.</string>
+
+    <string name="nav_today">Today</string>
+    <string name="nav_trends">Trends</string>
+    <string name="nav_device">Device</string>
+
+    <string name="connect_title">Connect your watch</string>
+    <string name="connect_body">Keep the watch nearby and awake. If another app is connected to it, disconnect that app first.</string>
+    <string name="scan_button">Find my watch</string>
+    <string name="scanning">Looking for nearby devices…</string>
+    <string name="scan_hint">Tap a device to connect.</string>
+    <string name="no_devices">No devices found yet.</string>
+    <string name="connect_action">Connect</string>
     <string name="disconnect">Disconnect</string>
-    <string name="log_title">EVENT LOG</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="connected">Connected</string>
+    <string name="connecting">Connecting…</string>
+    <string name="syncing">Syncing…</string>
+    <string name="disconnected">Not connected</string>
+    <string name="ready">Ready</string>
+    <string name="error">Something went wrong</string>
+
+    <string name="battery">Battery</string>
+    <string name="last_sync">Last sync</string>
+    <string name="never">Never</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_complete">History synced</string>
+    <string name="sync_failed">Sync failed</string>
+
+    <string name="steps">Steps</string>
+    <string name="steps_progress">%1$d of %2$d</string>
+    <string name="heart_rate">Heart rate</string>
+    <string name="heart_rate_unit">%1$d bpm</string>
+    <string name="sleep">Sleep</string>
+    <string name="sleep_duration">%1$d h %2$d min</string>
+    <string name="stress">Stress</string>
+    <string name="spo2">Blood oxygen</string>
+    <string name="spo2_unit">%1$d%%</string>
+    <string name="no_data_yet">No data yet</string>
+    <string name="latest">Latest</string>
+    <string name="live">Live</string>
+    <string name="average">Average</string>
+    <string name="minimum">Min</string>
+    <string name="maximum">Max</string>
+    <string name="samples">%1$d samples</string>
+
+    <string name="trends_title">Your trends</string>
+    <string name="range_today">Today</string>
+    <string name="range_week">7 days</string>
+    <string name="range_month">30 days</string>
+    <string name="chart_empty">Sync your watch to see this chart.</string>
+
+    <string name="device_title">Device</string>
+    <string name="firmware">Firmware</string>
+    <string name="model">Model</string>
+    <string name="device_address">Address</string>
+    <string name="unknown">Unknown</string>
+    <string name="language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_english">English</string>
+    <string name="language_turkish">Türkçe</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_body">OpenSolar stores your health data only on this phone. The app has no internet permission, no accounts, and no telemetry. You can delete all local data at any time.</string>
+    <string name="delete_data">Delete all local data</string>
+    <string name="delete_confirm_title">Delete local data?</string>
+    <string name="delete_confirm_body">All synced health history on this phone will be removed. The watch is not affected.</string>
+    <string name="delete">Delete</string>
+    <string name="about_title">About OpenSolar</string>
+    <string name="about_body">Open-source smartwatch companion for the Haylou Solar Pro (LS18). Built for transparency: the protocol is documented and the code is auditable.</string>
+    <string name="version_name">Version %1$s</string>
+    <string name="debug_log">Debug log</string>
+    <string name="close">Close</string>
+
     <string name="permission_denied">Bluetooth permissions are required to find the watch.</string>
     <string name="bluetooth_off">Bluetooth is off. Turn it on and try again.</string>
+    <string name="watch_not_found">Watch not found. Keep it awake and nearby.</string>
+    <string name="watch_busy_hint">The watch accepts only one connection. Disconnect other apps such as Haylou Fun.</string>
+    <string name="not_medical">Not a medical device. Readings are for general wellness only.</string>
+    <string name="total">Total</string>
+    <string name="calories">Calories</string>
+    <string name="distance">Distance</string>
+    <string name="local_only">Local only</string>
+    <string name="scan_finished">Scan finished</string>
+    <string name="sync_steps">Syncing steps…</string>
+    <string name="sync_heart_rate">Syncing heart rate…</string>
+    <string name="sync_sleep">Syncing sleep…</string>
+    <string name="sync_stress">Syncing stress…</string>
+    <string name="sync_spo2">Syncing blood oxygen…</string>
+    <string name="signal">Signal</string>
 </resources>

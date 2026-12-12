@@ -1,4 +1,4 @@
-package com.cse317.haylou.ble
+package io.github.efebilici.opensolar.ble
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

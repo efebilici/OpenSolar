@@ -1,4 +1,4 @@
-package com.cse317.haylou.model
+package io.github.efebilici.opensolar.model
 
 data class WatchMetrics(
     val batteryPercent: Int? = null,

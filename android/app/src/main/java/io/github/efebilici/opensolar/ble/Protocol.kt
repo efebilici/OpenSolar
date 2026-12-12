@@ -1,4 +1,4 @@
-package com.cse317.haylou.ble
+package io.github.efebilici.opensolar.ble
 
 import java.io.ByteArrayOutputStream
 import java.util.TimeZone

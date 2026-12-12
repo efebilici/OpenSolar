@@ -1,4 +1,4 @@
-package com.cse317.haylou.ble
+package io.github.efebilici.opensolar.ble
 
 import java.util.UUID
 
@@ -427,5 +427,35 @@ object RawProtocol {
         val length = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
         val payload = frame.copyOfRange(HEADER_SIZE, (HEADER_SIZE + length).coerceAtMost(frame.size - 1))
         return payload.map { it.toInt() and 0xFF }.lastOrNull { it in 1..100 }
+    }
+
+    /**
+     * Decode the device-info TLV into the official firmware string, e.g.
+     * "V1.0.0R0.8T0.5H0.0B02". Mirrors the SDK's GetDeviceInfo parser by
+     * dropping the first and last payload byte.
+     */
+    fun parseFirmware(payload: ByteArray): String? {
+        if (payload.size < 4) return null
+        val data = payload.copyOfRange(1, payload.size - 1)
+        val values = HashMap<Int, ByteArray>()
+        var index = 0
+        while (index + 1 < data.size) {
+            val type = data[index].toInt() and 0xFF
+            val length = data[index + 1].toInt() and 0xFF
+            val start = index + 2
+            val end = start + length
+            if (length == 0 || end > data.size) break
+            values[type] = data.copyOfRange(start, end)
+            index = end
+        }
+        fun dotted(type: Int): String? =
+            values[type]?.joinToString(".") { (it.toInt() and 0xFF).toString() }
+
+        val v = dotted(1) ?: return null
+        val r = dotted(2) ?: return null
+        val t = dotted(3) ?: return null
+        val h = dotted(4) ?: return null
+        val b = values[5]?.firstOrNull()?.let { "%02d".format(it.toInt() and 0xFF) } ?: return null
+        return "V${v}R${r}T${t}H${h}B${b}"
     }
 }

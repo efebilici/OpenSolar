@@ -1,69 +1,91 @@
-# Haylou Solar Pro (LS18) BLE health bridge
+# OpenSolar
 
-A native Android app that connects directly to a **Haylou Solar Pro (LS18)**
-smartwatch over Bluetooth Low Energy and displays **battery**, **daily steps**
-and **heart rate** in real time.
+An open-source, local-first Android companion for the **Haylou Solar Pro
+(LS18)** smartwatch.
 
-Built for the CSE317 Data Communication and Computer Networks course project.
-The protocol was recovered for interoperability from the official
-**Haylou Fun 4.0.10** Android app; no vendor code is copied into this project.
+OpenSolar connects directly to the watch over Bluetooth Low Energy, reads its
+health data, keeps it **on the phone**, and shows it in a modern Compose UI.
+There are no accounts, no cloud, no analytics, and the app has **no internet
+permission**.
 
-![App dashboard on the phone](docs/screenshots/on-device-dashboard.png)
+> Unofficial project. Not affiliated with or endorsed by Haylou.
+> Not a medical device.
 
-## Features
+<p align="center">
+  <img src="docs/screenshots/v2-today.png" width="250" alt="Today screen" />
+  <img src="docs/screenshots/v2-trends.png" width="250" alt="Trends screen" />
+  <img src="docs/screenshots/v2-device.png" width="250" alt="Device screen" />
+</p>
 
-- Scans for the watch by BLE name (`HAYLOU Solar Pro` / `Haylou` / `Solar`).
-- Connects with Android's native BLE stack (`BluetoothGatt`).
-- Uses the watch's `0x6006` vendor service (frames `6F ... 8F`).
-- Reads:
-  - **battery percentage** (`0x08 0x70`)
-  - **latest heart rate** (`0x62 0x70`)
-  - **daily steps** (`0xBE 0x70`, LS-series sport records)
-- Syncs the watch clock and reads device/user info at connect time.
-- Polls while connected: heart rate every 3 s, battery every 9 s, steps every 18 s.
-- Reconnects automatically after a drop (up to five attempts, exponential backoff).
-- Shows every raw frame and decoded event in an on-screen log for the report.
-- Handles partial BLE notifications by buffering until each `6F ... 8F` frame is complete.
-- Paces GATT writes one at a time and retries when the stack rejects a write.
+Screenshots are in Turkish with the dark theme; English and light mode are
+included too.
 
-## Verified on the device
+## Features (v2.0.0-alpha1)
 
-Screenshot above was captured from the phone after a live session:
-
-| Metric | Value | Evidence |
-|---|---|---|
-| Battery | 81 % | request `6F 08 70 01 00 00 8F` → response `6F 08 80 01 00 51 8F` |
-| Heart rate | 101 bpm | request `6F 62 70 01 00 01 8F` → response payload byte 6 |
-| Steps | 323 | sport records 50 + 240 + 33 from `6F BE 80 ...` frames |
-
-The 23 JVM unit tests (`ProtocolTest` 9 + `RawProtocolTest` 14) pass; see
-[Tests](#tests).
+- **Pairing**: scan for nearby devices and connect explicitly; no hidden
+  auto-connect to the first device found.
+- **Live dashboard**: battery, steps, calories, distance, heart rate.
+- **History sync**: on connect (and via *Sync now*), the last **7 days** of
+  steps, heart-rate history, stress, sleep and SpO2 records are downloaded into
+  a local Room database and de-duplicated by timestamp.
+- **Trends**: 1-day / 7-day / 30-day charts for steps, heart rate, SpO2 and
+  stress with totals and min/avg/max summaries.
+- **Device screen**: firmware version, battery, last sync, manual sync,
+  disconnect.
+- **Bilingual**: English and Turkish, with an in-app language selector
+  (System default / English / Türkçe). Adding a language requires only a new
+  `values-xx/strings.xml` and one `locales_config.xml` entry — see
+  [`TRANSLATING.md`](TRANSLATING.md).
+- **Themes**: system, light and dark, with a custom solar amber / teal palette.
+- **Privacy controls**: delete all local data; no telemetry; `allowBackup=false`.
+- **Debug log** for protocol verification and issue reports.
+- **Auto-reconnect** and paced GATT writes for the watch's single-connection
+  firmware.
 
 ## Architecture
 
 ```
-MainActivity (Android UI, permissions, event log)
-        │  state + metrics
-HaylouBleClient (scan / connect / GATT queue / poll / reconnect)
-        │  byte frames
-RawProtocol (0x6006 frame codec, LS sport parser)   Protocol (legacy Realtek codec)
-        │
-Android BluetoothGatt
-        │
-HAYLOU Solar Pro (LS18)
+MainActivity / Compose UI
+        │  StateFlow
+MainViewModel ── WatchRepository ── Room (health history + sync cursors)
+        │                │
+        │                └── WatchSession (BLE scan/connect/GATT queue,
+        │                                 live metrics, history queries)
+        │                              │
+        │                              └── RawProtocol (0x6006 frames,
+        │                                                dataset parsers)
+        └── OpenSolarTheme / screens / charts
 ```
+
+- **UI**: Jetpack Compose + Material 3, single activity, bottom navigation.
+  Charts are drawn with a small custom Canvas component (no chart library).
+- **State**: MVVM with `StateFlow`; manual dependency wiring through
+  `AppContainer` (kept deliberately simple).
+- **Storage**: Room for samples (`sport_records`, `heart_rate_records`,
+  `sleep_records`, `stress_records`, `spo2_records`, `sync_state`) and
+  DataStore for the theme.
+- **BLE**: `WatchSession` owns the GATT connection, serializes writes, retries
+  busy writes, exposes scan results and live metrics as flows, and provides a
+  `suspend queryHistory(type, start, end)` primitive used by the sync loop.
+- **Sync**: one 24-hour request per day per dataset, 7 days back, stored with
+  unique timestamps. Live polling pauses while history is downloading.
+- **Language**: Android resources + AppCompat per-app locales; date, time and
+  number formatting follow the selected locale.
+- **Privacy**: the manifest requests only Bluetooth permissions (plus location
+  on Android 11 and below, which BLE scanning requires). No `INTERNET`.
 
 | File | Purpose |
 |---|---|
-| `android/app/src/main/java/com/cse317/haylou/MainActivity.kt` | dashboard, permissions, lifecycle |
-| `android/app/src/main/java/com/cse317/haylou/ble/HaylouBleClient.kt` | BLE scan/connect/notify/write/poll/reconnect state machine |
-| `android/app/src/main/java/com/cse317/haylou/ble/RawProtocol.kt` | `0x6006` frame codec, LS sport request/parsers |
-| `android/app/src/main/java/com/cse317/haylou/ble/Protocol.kt` | Realtek protobuf codec kept for reference (not used by this firmware) |
-| `android/app/src/main/java/com/cse317/haylou/model/WatchMetrics.kt` | UI state model |
-| `android/app/src/test/java/.../RawProtocolTest.kt` | raw protocol unit tests |
-| `android/app/src/test/java/.../ProtocolTest.kt` | legacy protobuf codec unit tests |
+| `android/app/src/main/java/.../MainActivity.kt` | Compose host, theme, ViewModel |
+| `.../MainViewModel.kt` | UI state, auto-sync trigger, trend flows |
+| `.../ble/WatchSession.kt` | BLE session, live metrics, history queries |
+| `.../ble/RawProtocol.kt` | `0x6006` frame codec, firmware and dataset parsers |
+| `.../data/WatchRepository.kt` | sync engine, DB queries, settings |
+| `.../data/OpenSolarDatabase.kt`, `HealthDao.kt` | Room schema and DAO |
+| `.../ui/` | theme, reusable components, Today/Trends/Device screens |
+| `.../ble/Protocol.kt` | legacy Realtek codec kept for reference only |
 
-## Protocol summary
+## Protocol
 
 The LS18 exposes the `0x6006` vendor service:
 
@@ -71,83 +93,52 @@ The LS18 exposes the `0x6006` vendor service:
 |---|---|
 | Service | `00006006-0000-1000-8000-00805f9b34fb` |
 | Write characteristic | `00008001-0000-1000-8000-00805f9b34fb` |
-| Notify characteristic | `00008002-0000-1000-8000-00805f9b34fb` |
-| Notify characteristic | `00008004-0000-1000-8000-00805f9b34fb` |
+| Notify characteristics | `00008002-...`, `00008004-...` |
 
-Frame format:
+Frame format: `6F <cmd0> <cmd1> <payload_len LE16> <payload> 8F`.
+Requests use `cmd1 = 0x70`; responses use `0x80`.
 
-```
-6F <cmd0> <cmd1> <payload_len LE16> <payload...> 8F
-```
-
-Requests use `<cmd1> = 0x70`; responses use `0x80`. A generic ack is
-`6F 01 81 02 00 <cmd0> <status> 8F`.
-
-Commands used by the app:
-
-| Function | Request | Response |
-|---|---|---|
-| Battery | `6F 08 70 01 00 00 8F` | `6F 08 80 01 00 <percent> 8F` |
-| Latest heart rate | `6F 62 70 01 00 01 8F` | `6F 62 80 07 00 01 05 <ts> <bpm> 8F` |
-| Bind state (read-only) | `6F 94 71 01 00 00 8F` | ack `01 81 ... 94 00` |
-| Device info | `6F 03 70 01 00 08 8F` | `6F 03 80 ...` TLV payload |
-| User info | `6F 30 70 01 00 00 8F` | `6F 30 80 05 00 00 15 B9 28 05 8F` |
-| Time sync | `6F 04 71 0C 00 <year BE> <mon> <day> <hour> <min> <sec> <24h> 00 <tzSign> <tzH> <tzM> 8F` | ack `01 81 ... 04 00` |
-| Step record count | `6F BE 70 0B 00 00 01 08 <start LE32> <end LE32> 8F` | TLV counts (`6F BE 80 ...`) |
-| Step records | `6F BE 70 0B 00 01 01 08 <start LE32> <end LE32> 8F` | varint key/value frames |
-
-The step response is a stream of alternating LEB128 key/value pairs:
-
-| Key | Meaning |
+| Data | Request |
 |---|---|
-| 0 | absolute record time (seconds) |
-| 1 | time delta forward (seconds) |
-| 2 | time delta backward (seconds) |
-| 3 | **steps in this record** |
-| 4 | calories |
-| 5 | distance |
-| 6 | duration |
-| 12 | activity state (in the `active` dataset) |
+| Battery | `6F 08 70 01 00 00 8F` |
+| Latest heart rate | `6F 62 70 01 00 01 8F` |
+| Activity count | `6F BE 70 0B 00 00 <type> 08 <start> <end> 8F` |
+| Activity data | `6F BE 70 0B 00 <type> <type> 08 <start> <end> 8F` |
 
-The app sums every key-3 value for the requested range (today 00:00 → now),
-which produced 50 + 240 + 33 = **323 steps** in the captured session.
-
-Byte-level notes and the reverse-engineering evidence are in
+Dataset types: `1` steps, `2` activity state, `3` sleep, `4` heart rate,
+`5` stress, `6` SpO2. History payloads are alternating LEB128 key/value pairs;
+key `3` is steps, `7` bpm, `10` stress, `11` SpO2 and `13` sleep state.
+Full byte-level evidence and decoded captures are in
 [`docs/protocol-notes.md`](docs/protocol-notes.md).
 
 ## Build and install
 
-Requirements: Android Studio / Android SDK, JDK 17+, Android 8.0+ phone.
+Requirements: Android Studio / Android SDK, JDK 17+, Android 8.0+ (API 26+).
 
 ```powershell
 cd android
 .\gradlew.bat test assembleDebug
 ```
 
-The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
-
-Install on a USB-connected, USB-debugging-enabled phone:
+APK: `android/app/build/outputs/apk/debug/app-debug.apk`
 
 ```powershell
 adb install -r app\build\outputs\apk\debug\app-debug.apk
-adb shell am start -n com.cse317.haylou/.MainActivity
+adb shell am start -n io.github.efebilici.opensolar/.MainActivity
 ```
 
-Grant the Bluetooth permissions when the app asks. For Android 12+ the app
-requests `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`; for older versions it
-requests location permission, which Android requires for BLE scans.
+The first scan asks for Bluetooth permissions. On Android 11 and below, BLE
+scanning also requires location permission.
 
 ### Using the app
 
-1. Make sure Bluetooth is on.
-2. Make sure the watch is not connected to another app. If Haylou Fun is
-   installed, disconnect or temporarily disable it; it keeps the watch's single
-   BLE connection.
-3. Open the app and press **Scan & connect**.
-4. Keep the watch awake and nearby. The app auto-connects to the first device
-   whose name contains `haylou`, `solar` or `ls18`.
-5. Battery, steps and heart rate appear automatically; **Refresh** requests a
-   snapshot immediately.
+1. Keep the watch nearby and awake.
+2. If another app (Haylou Fun) is connected, disconnect it; the watch accepts
+   only one BLE connection.
+3. Tap **Find my watch**, then tap **HAYLOU Solar Pro** in the list.
+4. The app connects, syncs the last 7 days automatically, and shows live data.
+5. Use **Sync now** to refresh history; use the Device tab for settings and
+   local data deletion.
 
 ## Tests
 
@@ -156,54 +147,50 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **23 tests, 0 failures**.
+Current result: **24 tests, 0 failures**:
 
-`RawProtocolTest` covers:
+- `RawProtocolTest` (15): golden request bytes, frame extraction from split
+  notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
+  SpO2 varint parsing.
+- `ProtocolTest` (9): the legacy Realtek frame checksum/CRC and protobuf codec.
 
-- exact request bytes for battery, bind state, heart rate and all LS datasets
-- frame extraction from complete and split notifications
-- battery percent decoding
-- LS record-count and history frame parsing
-- step, sleep, heart-rate, stress and SpO2 varint parsing
+Real-device test status on the LS18:
 
-`ProtocolTest` covers the legacy Realtek frame checksum/CRC and protobuf codec.
-
-Real-device test checklist (all verified on the LS18):
-
-- [x] APK installs and launches on the phone.
-- [x] App scans and finds `HAYLOU Solar Pro`.
-- [x] App connects and subscribes to `0x8002` and `0x8004`.
-- [x] Battery percentage appears and matches the watch.
-- [x] Steps appear and match the watch's daily total.
-- [x] Heart rate updates over time.
-- [x] Disconnect and reconnect works.
-- [x] Log shows valid `6F ... 8F` frames and decoded values.
+- [x] Scan, explicit pairing, connect, notifications.
+- [x] Battery, live heart rate, live steps/calories/distance.
+- [x] Firmware decode: `V1.0.0R0.8T0.5H0.0B02`.
+- [x] 7-day history sync: steps, heart rate, stress, SpO2 stored in Room.
+- [x] Auto-sync on connect; manual sync; de-duplication.
+- [x] Trends charts from local history.
+- [x] English/Turkish switch and light/dark themes.
+- [ ] Sleep summary UI (the protocol is implemented; the test watch had no
+      sleep records yet).
+- [ ] SpO2/stress history confirmed on more days of watch data.
+- [ ] Local export (planned) and optional background sync (planned).
 
 ## Repository layout
 
 ```
-android/                 Android application (the deliverable)
+android/                 Android app (the deliverable)
 docs/protocol-notes.md   byte-level protocol notes and evidence
-docs/screenshots/        on-device capture used in this README
+docs/screenshots/        v2 UI screenshots
 src/haylou/              Python reference codec used during discovery
 scripts/                 Python BLE/GATT research helpers
 tests/                   Python protocol tests
 ```
 
-The Python code is kept as a cross-check and to document the
-reverse-engineering methodology; the Android app is the submitted application.
+The Python code documents the reverse-engineering methodology; the Android app
+is the product.
 
-## Safety and attribution
+## Privacy and safety
 
-- The app only reads battery, steps, device/user info and heart rate, plus a
-  clock sync. It never sends bind, factory-reset, firmware-update or OTA
-  commands and never writes user data or settings.
-- APKs used for analysis are not part of this repository and are excluded from git.
-- Protocol facts were recovered for interoperability; no vendor code is copied
-  into the Android app.
-- References: Gadgetbridge (general BLE patterns), `eralpozcan/haylou-ls05`
-  (a different Haylou protocol family), and local decompilation of Haylou Fun
-  4.0.10 and Hello Haylou 3.7.19.
+- Health data stays in the app's private Room database on the phone.
+  `allowBackup=false`; no cloud, accounts or telemetry.
+- The app requests no `INTERNET` permission.
+- The only write sent to the watch is a clock sync. History queries are
+  read-only. No bind, factory-reset, firmware-update or OTA commands.
+- The app automatically **replaces** duplicate timestamps during sync; deleting
+  local data does not touch the watch.
 
 ## License
 
@@ -214,5 +201,4 @@ terms of the **GNU General Public License v3.0 or later**. See
 Copyright (C) 2026 Mehmet Efe Bilici.
 
 Haylou and Haylou Solar Pro are trademarks of their respective owners. This
-project is unofficial and is not affiliated with or endorsed by Haylou.
-
+project is unofficial and not affiliated with Haylou.

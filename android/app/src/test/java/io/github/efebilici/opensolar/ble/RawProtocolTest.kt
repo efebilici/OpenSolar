@@ -1,4 +1,4 @@
-package com.cse317.haylou.ble
+package io.github.efebilici.opensolar.ble
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -107,6 +107,17 @@ class RawProtocolTest {
         val points = RawProtocol.parseSpo2(hex("00 E8 07 0B 61"))
         assertEquals(1, points.size)
         assertEquals(97, points[0].spo2)
+    }
+
+    @Test
+    fun firmwareParse() {
+        val payload = hex(
+            "08 01 03 01 00 00 02 02 00 08 03 02 00 05 04 02 00 00 05 01 02 " +
+                "07 04 00 16 50 01 0A 04 01 00 01 13 0B 04 01 00 01 13 " +
+                "0C 04 00 68 3D 18 0D 04 00 00 00 01 0E 04 01 00 00 00 " +
+                "08 04 02 D0 06 00 09 04 01 B0 16 00",
+        )
+        assertEquals("V1.0.0R0.8T0.5H0.0B02", RawProtocol.parseFirmware(payload))
     }
 
     @Test

@@ -1,0 +1,85 @@
+package io.github.efebilici.opensolar.ui
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import io.github.efebilici.opensolar.MainViewModel
+import io.github.efebilici.opensolar.R
+import io.github.efebilici.opensolar.ui.screens.DeviceScreen
+import io.github.efebilici.opensolar.ui.screens.TodayScreen
+import io.github.efebilici.opensolar.ui.screens.TrendsScreen
+
+private data class BottomDestination(
+    val route: String,
+    val labelRes: Int,
+    val icon: ImageVector,
+)
+
+private val Destinations = listOf(
+    BottomDestination("today", R.string.nav_today, Icons.Rounded.WbSunny),
+    BottomDestination("trends", R.string.nav_trends, Icons.Rounded.ShowChart),
+    BottomDestination("device", R.string.nav_device, Icons.Rounded.Watch),
+)
+
+@Composable
+fun OpenSolarApp(vm: MainViewModel) {
+    val navController = rememberNavController()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                val backStack by navController.currentBackStackEntryAsState()
+                val currentRoute = backStack?.destination?.route
+                Destinations.forEach { destination ->
+                    NavigationBarItem(
+                        selected = currentRoute == destination.route,
+                        onClick = {
+                            navController.navigate(destination.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = destination.icon,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(destination.labelRes)) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = "today",
+            modifier = Modifier.padding(padding),
+        ) {
+            composable("today") { TodayScreen(vm) }
+            composable("trends") { TrendsScreen(vm) }
+            composable("device") { DeviceScreen(vm) }
+        }
+    }
+}

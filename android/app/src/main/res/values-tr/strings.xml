@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenSolar</string>
+    <string name="app_tagline">Bileğiniz için açık sağlık</string>
+    <string name="app_disclaimer">Resmî olmayan uygulama. Haylou ile bağlantılı değildir.</string>
+
+    <string name="nav_today">Bugün</string>
+    <string name="nav_trends">Eğilimler</string>
+    <string name="nav_device">Cihaz</string>
+
+    <string name="connect_title">Saatinizi bağlayın</string>
+    <string name="connect_body">Saati yakınınızda ve uyanık tutun. Başka bir uygulama bağlıysa önce onun bağlantısını kesin.</string>
+    <string name="scan_button">Saatimi bul</string>
+    <string name="scanning">Yakındaki cihazlar aranıyor…</string>
+    <string name="scan_hint">Bağlanmak için bir cihaza dokunun.</string>
+    <string name="no_devices">Henüz cihaz bulunamadı.</string>
+    <string name="connect_action">Bağlan</string>
+    <string name="disconnect">Bağlantıyı kes</string>
+    <string name="cancel">İptal</string>
+
+    <string name="connected">Bağlı</string>
+    <string name="connecting">Bağlanıyor…</string>
+    <string name="syncing">Eşitleniyor…</string>
+    <string name="disconnected">Bağlı değil</string>
+    <string name="ready">Hazır</string>
+    <string name="error">Bir sorun oluştu</string>
+
+    <string name="battery">Pil</string>
+    <string name="last_sync">Son eşitleme</string>
+    <string name="never">Hiçbir zaman</string>
+    <string name="sync_now">Şimdi eşitle</string>
+    <string name="sync_complete">Geçmiş eşitlendi</string>
+    <string name="sync_failed">Eşitleme başarısız</string>
+
+    <string name="steps">Adım</string>
+    <string name="steps_progress">%1$d / %2$d</string>
+    <string name="heart_rate">Kalp atışı</string>
+    <string name="heart_rate_unit">%1$d bpm</string>
+    <string name="sleep">Uyku</string>
+    <string name="sleep_duration">%1$d sa %2$d dk</string>
+    <string name="stress">Stres</string>
+    <string name="spo2">Kan oksijeni</string>
+    <string name="spo2_unit">%%%1$d</string>
+    <string name="no_data_yet">Henüz veri yok</string>
+    <string name="latest">Son</string>
+    <string name="live">Canlı</string>
+    <string name="average">Ortalama</string>
+    <string name="minimum">En az</string>
+    <string name="maximum">En çok</string>
+    <string name="samples">%1$d örnek</string>
+
+    <string name="trends_title">Eğilimleriniz</string>
+    <string name="range_today">Bugün</string>
+    <string name="range_week">7 gün</string>
+    <string name="range_month">30 gün</string>
+    <string name="chart_empty">Bu grafiği görmek için saatinizi eşitleyin.</string>
+
+    <string name="device_title">Cihaz</string>
+    <string name="firmware">Yazılım</string>
+    <string name="model">Model</string>
+    <string name="device_address">Adres</string>
+    <string name="unknown">Bilinmiyor</string>
+    <string name="language">Dil</string>
+    <string name="language_system">Sistem varsayılanı</string>
+    <string name="language_english">English</string>
+    <string name="language_turkish">Türkçe</string>
+    <string name="appearance">Görünüm</string>
+    <string name="theme_system">Sistem</string>
+    <string name="theme_light">Açık</string>
+    <string name="theme_dark">Koyu</string>
+    <string name="privacy_title">Gizlilik</string>
+    <string name="privacy_body">OpenSolar sağlık verilerinizi yalnızca bu telefonda saklar. Uygulamanın internet izni, hesabı veya telemetrisi yoktur. Yerel verileri istediğiniz zaman silebilirsiniz.</string>
+    <string name="delete_data">Tüm yerel verileri sil</string>
+    <string name="delete_confirm_title">Yerel veriler silinsin mi?</string>
+    <string name="delete_confirm_body">Bu telefondaki tüm eşitlenmiş sağlık geçmişi silinir. Saat etkilenmez.</string>
+    <string name="delete">Sil</string>
+    <string name="about_title">OpenSolar hakkında</string>
+    <string name="about_body">Haylou Solar Pro (LS18) için açık kaynaklı akıllı saat uygulaması. Şeffaflık için geliştirildi: protokol belgelenmiştir ve kod denetlenebilir.</string>
+    <string name="version_name">Sürüm %1$s</string>
+    <string name="debug_log">Hata ayıklama günlüğü</string>
+    <string name="close">Kapat</string>
+
+    <string name="permission_denied">Saati bulmak için Bluetooth izinleri gerekir.</string>
+    <string name="bluetooth_off">Bluetooth kapalı. Açıp tekrar deneyin.</string>
+    <string name="watch_not_found">Saat bulunamadı. Uyanık ve yakında tutun.</string>
+    <string name="watch_busy_hint">Saat yalnızca bir bağlantı kabul eder. Haylou Fun gibi diğer uygulamaların bağlantısını kesin.</string>
+    <string name="not_medical">Tıbbi cihaz değildir. Ölçümler yalnızca genel iyi hâl takibi içindir.</string>
+    <string name="total">Toplam</string>
+    <string name="calories">Kalori</string>
+    <string name="distance">Mesafe</string>
+    <string name="local_only">Yalnızca cihazda</string>
+    <string name="scan_finished">Tarama bitti</string>
+    <string name="sync_steps">Adımlar eşitleniyor…</string>
+    <string name="sync_heart_rate">Kalp atışı eşitleniyor…</string>
+    <string name="sync_sleep">Uyku eşitleniyor…</string>
+    <string name="sync_stress">Stres eşitleniyor…</string>
+    <string name="sync_spo2">Kan oksijeni eşitleniyor…</string>
+    <string name="signal">Sinyal</string>
+</resources>
