@@ -204,3 +204,15 @@ reverse-engineering methodology; the Android app is the submitted application.
 - References: Gadgetbridge (general BLE patterns), `eralpozcan/haylou-ls05`
   (a different Haylou protocol family), and local decompilation of Haylou Fun
   4.0.10 and Hello Haylou 3.7.19.
+
+## License
+
+OpenSolar is free software: you can redistribute it and/or modify it under the
+terms of the **GNU General Public License v3.0 or later**. See
+[`LICENSE`](LICENSE).
+
+Copyright (C) 2026 Mehmet Efe Bilici.
+
+Haylou and Haylou Solar Pro are trademarks of their respective owners. This
+project is unofficial and is not affiliated with or endorsed by Haylou.
+
