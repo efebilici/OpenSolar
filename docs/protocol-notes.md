@@ -252,8 +252,47 @@ app reassembles BLE notifications first, then parses each complete frame.
 
 Status: request bytes and field mappings were extracted from the official SDK
 classes `GetSleepPointsForLS`, `GetHeartratesForLS`, `GetStressForLS` and
-`GetSpo2ForLS`. On-device capture is the next verification step; results will
-be recorded here.
+`GetSpo2ForLS`. The read-only capture below confirms the request shapes.
+
+### On-device capture (2026-12-12)
+
+| Dataset | Count response | Data frames | Samples |
+|---|---|---|---|
+| Sleep (3) | `03 02 00 00` → 0 | 0 | 0 |
+| Heart rate (4) | `04 02 02 00` → 2 | 2 | 24 |
+| Stress (5) | `05 02 01 00` → 1 | 1 | 6 |
+| SpO2 (6) | `06 02 00 00` → 0 | 0 | 0 |
+
+The count value equals the number of response frames the watch sends for that
+dataset (heart rate = 2 frames, stress = 1 frame). Sleep and SpO2 had no stored
+records in their windows, so the watch answered with a zero count and sent no
+data frames. SpO2 auto-monitoring is probably disabled on the watch, and sleep
+data requires wearing the watch overnight.
+
+Heart-rate history (first frame, 103-byte payload) begins:
+
+```
+00 89 DA F4 D8 06 07 60 01 CE 02 07 66 ...
+```
+
+Decoded: `(key 0, absolute time)`, `(7, 96 bpm)`, `(1, +334 s)`, `(7, 102 bpm)`, …
+The app grouped 24 samples with min 80 / max 110 bpm.
+
+Stress history (35-byte payload):
+
+```
+00 C4 9A F0 D8 06 0A 35 01 CD 0E 0A 36 01 9A 1D 0A 2E ...
+```
+
+Decoded: `(10, 53)`, `(1, +1869 s)`, `(10, 54)`, … → 6 samples, min 31, max 54.
+
+Observed caveat: right after the clock sync, historical heart-rate samples still
+carried timestamps about two hours behind the phone. The watch was probably
+running with a slow clock before the sync and keeps the old timestamps on
+stored samples. New samples after the sync should use the corrected clock;
+re-verify on a later capture.
+
+![History probe run](screenshots/history-probe.png)
 
 ## Application notes
 
