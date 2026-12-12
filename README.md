@@ -36,7 +36,7 @@ Screenshot above was captured from the phone after a live session:
 | Heart rate | 101 bpm | request `6F 62 70 01 00 01 8F` → response payload byte 6 |
 | Steps | 323 | sport records 50 + 240 + 33 from `6F BE 80 ...` frames |
 
-The 19 JVM unit tests (`ProtocolTest` 9 + `RawProtocolTest` 10) pass; see
+The 23 JVM unit tests (`ProtocolTest` 9 + `RawProtocolTest` 14) pass; see
 [Tests](#tests).
 
 ## Architecture
@@ -156,15 +156,15 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **19 tests, 0 failures**.
+Current result: **23 tests, 0 failures**.
 
 `RawProtocolTest` covers:
 
-- exact request bytes for battery, bind state, heart rate and both LS step queries
+- exact request bytes for battery, bind state, heart rate and all LS datasets
 - frame extraction from complete and split notifications
 - battery percent decoding
-- LS sport count TLV parsing
-- step varint parsing (keys 0/3/4)
+- LS record-count and history frame parsing
+- step, sleep, heart-rate, stress and SpO2 varint parsing
 
 `ProtocolTest` covers the legacy Realtek frame checksum/CRC and protobuf codec.
 

@@ -74,6 +74,20 @@ class HaylouBleClient(
     private var sportStepsTotal = 0L
     private var sportStartMillis = 0L
     private var sportEndMillis = 0L
+    private var probeActive = false
+    private var probeIndex = 0
+    private var probeAwaitingCount = false
+    private var probeStartMillis = 0L
+    private var probeEndMillis = 0L
+    private var probeFrames = 0
+    private var probePoints = 0
+
+    private enum class ProbeMetric(val label: String, val type: Int, val lookbackMs: Long) {
+        SLEEP("sleep", 3, 30 * 60 * 60 * 1000L),
+        HEART_RATE("heart rate", 4, 6 * 60 * 60 * 1000L),
+        STRESS("stress", 5, 24 * 60 * 60 * 1000L),
+        SPO2("spo2", 6, 48 * 60 * 60 * 1000L),
+    }
 
     private val scanTimeout = Runnable {
         stopScan()
@@ -104,6 +118,10 @@ class HaylouBleClient(
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (!ready) return
+            if (probeActive) {
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
             pollTick++
             if (rawMode) {
                 if (pollTick % 3 == 0) sendRaw(RawProtocol.battery())
@@ -123,6 +141,21 @@ class HaylouBleClient(
             listener.onLog("sport count timed out; requesting data anyway")
             sendSportDataRequest()
         }
+    }
+
+    private val probeTimeFormat =
+        java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+    private val probeCountDone = Runnable {
+        if (probeActive && probeAwaitingCount) startProbeData()
+    }
+
+    private val probeDataDone = Runnable {
+        if (!probeActive) return@Runnable
+        val metric = PROBE_METRICS[probeIndex]
+        listener.onLog("probe ${metric.label}: frames=$probeFrames points=$probePoints")
+        probeIndex++
+        beginProbeMetric()
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -449,7 +482,7 @@ class HaylouBleClient(
                 if (!ready || !rawMode) return@postDelayed
                 sendRaw(RawProtocol.battery())
                 sendRaw(RawProtocol.newestHeartRate())
-                requestSteps()
+                startHistoryProbe()
             }, 1_500L)
         } else {
             // Initial snapshot, then the periodic poll loop.
@@ -505,6 +538,130 @@ class HaylouBleClient(
         handler.removeCallbacks(sportDataFallback)
         sendRaw(RawProtocol.sportData(sportStartMillis, sportEndMillis))
     }
+
+    private fun startHistoryProbe() {
+        if (!ready || !rawMode || probeActive) return
+        probeActive = true
+        probeIndex = 0
+        listener.onLog("probe: starting read-only history capture")
+        beginProbeMetric()
+    }
+
+    private fun beginProbeMetric() {
+        if (!probeActive) return
+        if (probeIndex >= PROBE_METRICS.size) {
+            finishHistoryProbe()
+            return
+        }
+        val metric = PROBE_METRICS[probeIndex]
+        probeEndMillis = System.currentTimeMillis()
+        probeStartMillis = probeEndMillis - metric.lookbackMs
+        probeAwaitingCount = true
+        probeFrames = 0
+        probePoints = 0
+        handler.removeCallbacks(probeCountDone)
+        handler.removeCallbacks(probeDataDone)
+        listener.onLog(
+            "probe ${metric.label}: range " +
+                "${formatProbeTime(probeStartMillis)}..${formatProbeTime(probeEndMillis)}",
+        )
+        sendRaw(RawProtocol.countRequest(metric.type, probeStartMillis, probeEndMillis))
+        handler.postDelayed(probeCountDone, PROBE_COUNT_WAIT_MS)
+    }
+
+    private fun startProbeData() {
+        if (!probeActive) return
+        handler.removeCallbacks(probeCountDone)
+        probeAwaitingCount = false
+        val metric = PROBE_METRICS[probeIndex]
+        sendRaw(RawProtocol.historyData(metric.type, probeStartMillis, probeEndMillis))
+        handler.postDelayed(probeDataDone, PROBE_DATA_WINDOW_MS)
+    }
+
+    private fun handleProbeFrame(payload: ByteArray) {
+        val metric = PROBE_METRICS[probeIndex]
+        probeFrames++
+        if (probeAwaitingCount) {
+            val count = RawProtocol.parseCount(payload, metric.type)
+            listener.onLog("probe ${metric.label}: count=${count ?: "?"}")
+            return
+        }
+        when (metric) {
+            ProbeMetric.SLEEP -> {
+                val points = RawProtocol.parseSleep(payload)
+                probePoints += points.size
+                for (point in points.take(12)) {
+                    listener.onLog(
+                        "probe sleep ${formatProbeTime(point.timeSeconds * 1000)} " +
+                            "state=${point.state}",
+                    )
+                }
+            }
+
+            ProbeMetric.HEART_RATE -> {
+                val points = RawProtocol.parseHeartRates(payload)
+                probePoints += points.size
+                val measured = points.filter { it.bpm > 0 }
+                if (measured.isNotEmpty()) {
+                    listener.onLog(
+                        "probe heart rate: ${measured.size} samples, " +
+                            "min=${measured.minOf { it.bpm }}, max=${measured.maxOf { it.bpm }}, " +
+                            "first=${measured.first().bpm}@" +
+                            "${formatProbeTime(measured.first().timeSeconds * 1000)}, " +
+                            "last=${measured.last().bpm}@" +
+                            "${formatProbeTime(measured.last().timeSeconds * 1000)}",
+                    )
+                }
+            }
+
+            ProbeMetric.STRESS -> {
+                val points = RawProtocol.parseStress(payload)
+                probePoints += points.size
+                val measured = points.filter { it.stress >= 0 }
+                if (measured.isNotEmpty()) {
+                    listener.onLog(
+                        "probe stress: ${measured.size} samples, " +
+                            "min=${measured.minOf { it.stress }}, " +
+                            "max=${measured.maxOf { it.stress }}, " +
+                            "last=${measured.last().stress}",
+                    )
+                }
+            }
+
+            ProbeMetric.SPO2 -> {
+                val points = RawProtocol.parseSpo2(payload)
+                probePoints += points.size
+                val measured = points.filter { it.spo2 > 0 }
+                if (measured.isNotEmpty()) {
+                    listener.onLog(
+                        "probe spo2: ${measured.size} samples, " +
+                            "min=${measured.minOf { it.spo2 }}, " +
+                            "max=${measured.maxOf { it.spo2 }}, " +
+                            "last=${measured.last().spo2}",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun finishHistoryProbe() {
+        probeActive = false
+        probeAwaitingCount = false
+        handler.removeCallbacks(probeCountDone)
+        handler.removeCallbacks(probeDataDone)
+        listener.onLog("probe: complete")
+        if (ready && rawMode) {
+            sendRaw(RawProtocol.battery())
+            sendRaw(RawProtocol.newestHeartRate())
+            requestSteps()
+        }
+    }
+
+    private fun formatProbeTime(millis: Long): String =
+        probeTimeFormat.format(
+            java.time.Instant.ofEpochMilli(millis)
+                .atZone(java.time.ZoneId.systemDefault()),
+        )
 
     private fun send(payload: ByteArray) {
         if (!ready) return
@@ -681,10 +838,6 @@ class HaylouBleClient(
                 }
             }
 
-            cmd0 == 0x52 && cmd1 == 0x80 -> {
-                listener.onLog("activity num payload=${payload.joinToString(" ") { "%02X".format(it) }}")
-            }
-
             cmd0 == 0x03 && cmd1 == 0x80 -> {
                 listener.onLog("device info payload=${payload.joinToString(" ") { "%02X".format(it) }}")
             }
@@ -694,18 +847,18 @@ class HaylouBleClient(
             }
 
             cmd0 == 0xBE -> {
-                if (!sportPollActive) {
+                if (probeActive) {
+                    handleProbeFrame(payload)
+                } else if (!sportPollActive) {
                     listener.onLog("sport frame ignored cmd1=$cmd1 len=${payload.size}")
                 } else if (awaitingSportCount) {
-                    val counts = RawProtocol.sportCounts(payload)
-                    if (counts == null) {
+                    val count = RawProtocol.parseCount(payload, 1)
+                    if (count == null) {
                         listener.onLog("sport count parse failed len=${payload.size}")
-                        sendSportDataRequest()
                     } else {
-                        val (sport, active) = counts
-                        listener.onLog("sport counts sport=$sport active=$active")
-                        sendSportDataRequest()
+                        listener.onLog("sport count=$count")
                     }
+                    sendSportDataRequest()
                 } else {
                     val frameSteps = RawProtocol.sumSportSteps(payload)
                     sportStepsTotal += frameSteps
@@ -765,6 +918,8 @@ class HaylouBleClient(
         handler.removeCallbacks(descriptorTimeout)
         handler.removeCallbacks(writeTimeout)
         handler.removeCallbacks(sportDataFallback)
+        handler.removeCallbacks(probeCountDone)
+        handler.removeCallbacks(probeDataDone)
         gatt?.close()
         gatt = null
         writeCharacteristic = null
@@ -781,6 +936,9 @@ class HaylouBleClient(
         sportPollActive = false
         awaitingSportCount = false
         sportStepsTotal = 0
+        probeActive = false
+        probeAwaitingCount = false
+        probeIndex = 0
     }
 
     @SuppressLint("MissingPermission")
@@ -801,9 +959,12 @@ class HaylouBleClient(
     private fun ByteArray.toHex(): String = joinToString(" ") { String.format("%02X", it) }
 
     companion object {
+        private val PROBE_METRICS = ProbeMetric.values().toList()
         private const val SCAN_TIMEOUT_MS = 15_000L
         private const val POLL_INTERVAL_MS = 3_000L
         private const val SPORT_COUNT_TIMEOUT_MS = 500L
+        private const val PROBE_COUNT_WAIT_MS = 800L
+        private const val PROBE_DATA_WINDOW_MS = 2_500L
         private const val MAX_RECONNECT_ATTEMPTS = 5
     }
 }

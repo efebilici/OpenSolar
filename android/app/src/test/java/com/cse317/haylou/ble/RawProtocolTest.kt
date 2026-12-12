@@ -38,20 +38,75 @@ class RawProtocolTest {
             "6F BE 70 0B 00 01 01 08 00 F1 53 65 10 FF 53 65 8F",
             RawProtocol.sportData(start, end).hex(),
         )
+        assertEquals(
+            "6F BE 70 0B 00 03 03 08 00 F1 53 65 10 FF 53 65 8F",
+            RawProtocol.sleepData(start, end).hex(),
+        )
+        assertEquals(
+            "6F BE 70 0B 00 04 04 08 00 F1 53 65 10 FF 53 65 8F",
+            RawProtocol.heartRateHistory(start, end).hex(),
+        )
+        assertEquals(
+            "6F BE 70 0B 00 05 05 08 00 F1 53 65 10 FF 53 65 8F",
+            RawProtocol.stressData(start, end).hex(),
+        )
+        assertEquals(
+            "6F BE 70 0B 00 06 06 08 00 F1 53 65 10 FF 53 65 8F",
+            RawProtocol.spo2Data(start, end).hex(),
+        )
     }
 
     @Test
-    fun sportCountsParse() {
-        val counts = RawProtocol.sportCounts(hex("01 02 05 00 02 02 07 00"))
-        assertEquals(5, counts?.first)
-        assertEquals(7, counts?.second)
+    fun countParse() {
+        assertEquals(1, RawProtocol.parseCount(hex("03 02 01 00"), 3))
+        assertEquals(5, RawProtocol.parseCount(hex("01 02 05 00"), 1))
+        assertEquals(null, RawProtocol.parseCount(hex("01 02 05 00"), 4))
     }
 
     @Test
     fun sportStepsParse() {
-        // pairs: (key=0, time=1000), (key=3, steps=20), (key=3, steps=30), (key=4, calories=10)
-        val payload = hex("00 E8 07 03 14 03 1E 04 0A")
+        // record 1: t=1000, 20 steps; record 2: +60s, 30 steps, 10 calories
+        val payload = hex("00 E8 07 03 14 01 3C 03 1E 04 0A")
+        val points = RawProtocol.parseSportPoints(payload)
+        assertEquals(2, points.size)
+        assertEquals(20L, points[0].steps)
+        assertEquals(30L, points[1].steps)
+        assertEquals(10L, points[1].calories)
         assertEquals(50L, RawProtocol.sumSportSteps(payload))
+    }
+
+    @Test
+    fun sleepParse() {
+        val points = RawProtocol.parseSleep(hex("00 E8 07 0D 02 01 AC 02 0D 00"))
+        assertEquals(2, points.size)
+        assertEquals(1_000L, points[0].timeSeconds)
+        assertEquals(2, points[0].state)
+        assertEquals(1_300L, points[1].timeSeconds)
+        assertEquals(0, points[1].state)
+    }
+
+    @Test
+    fun heartRateHistoryParse() {
+        val points = RawProtocol.parseHeartRates(hex("00 E8 07 07 48 58 01 01 3C 07 4B"))
+        assertEquals(2, points.size)
+        assertEquals(72, points[0].bpm)
+        assertTrue(points[0].resting)
+        assertEquals(1_060L, points[1].timeSeconds)
+        assertEquals(75, points[1].bpm)
+    }
+
+    @Test
+    fun stressParse() {
+        val points = RawProtocol.parseStress(hex("00 E8 07 0A 2D"))
+        assertEquals(1, points.size)
+        assertEquals(45, points[0].stress)
+    }
+
+    @Test
+    fun spo2Parse() {
+        val points = RawProtocol.parseSpo2(hex("00 E8 07 0B 61"))
+        assertEquals(1, points.size)
+        assertEquals(97, points[0].spo2)
     }
 
     @Test

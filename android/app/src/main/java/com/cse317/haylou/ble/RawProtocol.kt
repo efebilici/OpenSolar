@@ -54,16 +54,22 @@ object RawProtocol {
         frame(byteArrayOf(0x30, 0x70), byteArrayOf(0))
 
     /**
-     * LS-series activity request: payload byte 0 selects the category
-     * (0 = record counts, 1 = sport/step records), followed by one
-     * ValueUnit(type=1, length=8) holding the start/end time in seconds.
+     * LS-series activity request: payload byte 0 selects the dataset
+     * (0 = record counts, 1 = sport/step records, 3 = sleep, 4 = heart rate,
+     * 5 = stress, 6 = SpO2), followed by one ValueUnit whose type and length
+     * match the data class, holding the start/end time in seconds.
      */
-    private fun sportRequest(category: Int, startMillis: Long, endMillis: Long): ByteArray {
+    private fun datasetRequest(
+        category: Int,
+        unitType: Int,
+        startMillis: Long,
+        endMillis: Long,
+    ): ByteArray {
         val start = startMillis / 1000
         val end = endMillis / 1000
         val payload = ByteArray(11)
         payload[0] = category.toByte()
-        payload[1] = 1
+        payload[1] = unitType.toByte()
         payload[2] = 8
         for (index in 0 until 4) {
             payload[3 + index] = ((start shr (8 * index)) and 0xFF).toByte()
@@ -72,13 +78,37 @@ object RawProtocol {
         return frame(byteArrayOf(0xBE.toByte(), 0x70), payload)
     }
 
+    /** Record-count query for one LS dataset type. */
+    fun countRequest(type: Int, startMillis: Long, endMillis: Long): ByteArray =
+        datasetRequest(0, type, startMillis, endMillis)
+
+    /** History data query for one LS dataset type. */
+    fun historyData(type: Int, startMillis: Long, endMillis: Long): ByteArray =
+        datasetRequest(type, type, startMillis, endMillis)
+
     /** GetSportNumForLS: read-only sport/step record counts for a time range. */
     fun sportCount(startMillis: Long, endMillis: Long): ByteArray =
-        sportRequest(0, startMillis, endMillis)
+        countRequest(1, startMillis, endMillis)
 
     /** GetSportsForLS: read-only sport/step records for a time range. */
     fun sportData(startMillis: Long, endMillis: Long): ByteArray =
-        sportRequest(1, startMillis, endMillis)
+        datasetRequest(1, 1, startMillis, endMillis)
+
+    /** GetSleepPointsForLS: read-only sleep records for a time range. */
+    fun sleepData(startMillis: Long, endMillis: Long): ByteArray =
+        historyData(3, startMillis, endMillis)
+
+    /** GetHeartratesForLS: read-only heart-rate history for a time range. */
+    fun heartRateHistory(startMillis: Long, endMillis: Long): ByteArray =
+        historyData(4, startMillis, endMillis)
+
+    /** GetStressForLS: read-only stress history for a time range. */
+    fun stressData(startMillis: Long, endMillis: Long): ByteArray =
+        historyData(5, startMillis, endMillis)
+
+    /** GetSpo2ForLS: read-only SpO2 history for a time range. */
+    fun spo2Data(startMillis: Long, endMillis: Long): ByteArray =
+        historyData(6, startMillis, endMillis)
 
     /** SetDeviceTime: sync the watch clock to the phone clock. */
     fun setDeviceTime(): ByteArray {
@@ -114,30 +144,36 @@ object RawProtocol {
     fun newestHeartRate(): ByteArray =
         frame(byteArrayOf(0x62, 0x70), byteArrayOf(1))
 
-    /** Parse a TLV record-counts response: (sportNum, activeCountNum). */
-    fun sportCounts(payload: ByteArray): Pair<Int, Int>? {
+    data class SportPoint(
+        val timeSeconds: Long,
+        val steps: Long,
+        val calories: Long,
+        val distanceMeters: Long,
+        val durationSeconds: Long,
+    )
+
+    data class SleepPointRecord(val timeSeconds: Long, val state: Int)
+    data class HeartRateRecord(val timeSeconds: Long, val bpm: Int, val resting: Boolean)
+    data class StressRecord(val timeSeconds: Long, val stress: Int)
+    data class Spo2Record(val timeSeconds: Long, val spo2: Int)
+
+    /** Read the integer value of one TLV unit from a record-count response. */
+    fun parseCount(payload: ByteArray, expectedType: Int): Int? {
         var index = 0
-        var sport = -1
-        var active = -1
         while (index + 1 < payload.size) {
             val type = payload[index].toInt() and 0xFF
             val length = payload[index + 1].toInt() and 0xFF
             val start = index + 2
             val end = start + length
-            if (type !in 1..6 || length == 0 || end > payload.size) return null
-            if (type == 1) sport = leInt(payload, start, length).toInt()
-            if (type == 2) active = leInt(payload, start, length).toInt()
+            if (length == 0 || end > payload.size) return null
+            if (type == expectedType) return leInt(payload, start, length).toInt()
             index = end
         }
-        return if (index == payload.size && sport >= 0) sport to active else null
+        return null
     }
 
-    /**
-     * LS sport responses are alternating LEB128 key/value varints.
-     * Key 3 carries the step count of the current record.
-     */
-    fun sumSportSteps(payload: ByteArray): Long {
-        var total = 0L
+    /** Iterate the alternating LEB128 key/value pairs used by LS history responses. */
+    private inline fun forEachPair(payload: ByteArray, block: (Int, Long) -> Unit) {
         var index = 0
         var expectKey = true
         var key = 0
@@ -156,15 +192,175 @@ object RawProtocol {
                 }
             }
             if (!complete) break
-            if (expectKey) {
-                key = value.toInt()
-            } else if (key == 3) {
-                total += value
-            }
+            if (expectKey) key = value.toInt() else block(key, value)
             expectKey = !expectKey
         }
-        return total
     }
+
+    /** Parse a sport dataset frame. Keys 3..6 carry steps, calories, distance, duration. */
+    fun parseSportPoints(payload: ByteArray): List<SportPoint> {
+        val points = ArrayList<SportPoint>()
+        var base = 0L
+        var current: SportPoint? = null
+        fun update(transform: (SportPoint) -> SportPoint) {
+            val point = current ?: return
+            val updated = transform(point)
+            current = updated
+            if (points.isNotEmpty()) points[points.lastIndex] = updated
+        }
+        forEachPair(payload) { key, value ->
+            when (key) {
+                0 -> {
+                    base = value
+                    current = SportPoint(value, 0, 0, 0, 0)
+                    points.add(current!!)
+                }
+                1 -> {
+                    current = SportPoint(base + value, 0, 0, 0, 0)
+                    points.add(current!!)
+                }
+                2 -> {
+                    current = SportPoint(base - value, 0, 0, 0, 0)
+                    points.add(current!!)
+                }
+                3 -> update { it.copy(steps = value) }
+                4 -> update { it.copy(calories = value) }
+                5 -> update { it.copy(distanceMeters = value) }
+                6 -> update { it.copy(durationSeconds = value) }
+            }
+        }
+        return points
+    }
+
+    /** Parse a sleep dataset frame. Key 13 carries the sleep state. */
+    fun parseSleep(payload: ByteArray): List<SleepPointRecord> {
+        val points = ArrayList<SleepPointRecord>()
+        var base = 0L
+        var current: SleepPointRecord? = null
+        fun update(state: Int) {
+            val updated = current?.copy(state = state) ?: return
+            current = updated
+            if (points.isNotEmpty()) points[points.lastIndex] = updated
+        }
+        forEachPair(payload) { key, value ->
+            when (key) {
+                0 -> {
+                    base = value
+                    current = SleepPointRecord(value, -1)
+                    points.add(current!!)
+                }
+                1 -> {
+                    current = SleepPointRecord(base + value, -1)
+                    points.add(current!!)
+                }
+                2 -> {
+                    current = SleepPointRecord(base - value, -1)
+                    points.add(current!!)
+                }
+                13 -> update(value.toInt())
+            }
+        }
+        return points
+    }
+
+    /** Parse a heart-rate history frame. Key 7 = bpm, key 88 = resting flag. */
+    fun parseHeartRates(payload: ByteArray): List<HeartRateRecord> {
+        val points = ArrayList<HeartRateRecord>()
+        var base = 0L
+        var current: HeartRateRecord? = null
+        fun update(transform: (HeartRateRecord) -> HeartRateRecord) {
+            val point = current ?: return
+            val updated = transform(point)
+            current = updated
+            if (points.isNotEmpty()) points[points.lastIndex] = updated
+        }
+        forEachPair(payload) { key, value ->
+            when (key) {
+                0 -> {
+                    base = value
+                    current = HeartRateRecord(value, 0, false)
+                    points.add(current!!)
+                }
+                1 -> {
+                    current = HeartRateRecord(base + value, 0, false)
+                    points.add(current!!)
+                }
+                2 -> {
+                    current = HeartRateRecord(base - value, 0, false)
+                    points.add(current!!)
+                }
+                7 -> update { it.copy(bpm = value.toInt()) }
+                88 -> update { it.copy(resting = value > 0) }
+            }
+        }
+        return points
+    }
+
+    /** Parse a stress history frame. Key 10 carries the stress score. */
+    fun parseStress(payload: ByteArray): List<StressRecord> {
+        val points = ArrayList<StressRecord>()
+        var base = 0L
+        var current: StressRecord? = null
+        fun update(stress: Int) {
+            val updated = current?.copy(stress = stress) ?: return
+            current = updated
+            if (points.isNotEmpty()) points[points.lastIndex] = updated
+        }
+        forEachPair(payload) { key, value ->
+            when (key) {
+                0 -> {
+                    base = value
+                    current = StressRecord(value, -1)
+                    points.add(current!!)
+                }
+                1 -> {
+                    current = StressRecord(base + value, -1)
+                    points.add(current!!)
+                }
+                2 -> {
+                    current = StressRecord(base - value, -1)
+                    points.add(current!!)
+                }
+                10 -> update(value.toInt())
+            }
+        }
+        return points
+    }
+
+    /** Parse an SpO2 history frame. Key 11 carries the percentage. */
+    fun parseSpo2(payload: ByteArray): List<Spo2Record> {
+        val points = ArrayList<Spo2Record>()
+        var base = 0L
+        var current: Spo2Record? = null
+        fun update(spo2: Int) {
+            val updated = current?.copy(spo2 = spo2) ?: return
+            current = updated
+            if (points.isNotEmpty()) points[points.lastIndex] = updated
+        }
+        forEachPair(payload) { key, value ->
+            when (key) {
+                0 -> {
+                    base = value
+                    current = Spo2Record(value, -1)
+                    points.add(current!!)
+                }
+                1 -> {
+                    current = Spo2Record(base + value, -1)
+                    points.add(current!!)
+                }
+                2 -> {
+                    current = Spo2Record(base - value, -1)
+                    points.add(current!!)
+                }
+                11 -> update(value.toInt())
+            }
+        }
+        return points
+    }
+
+    /** Sum the step counts of a sport dataset frame. */
+    fun sumSportSteps(payload: ByteArray): Long =
+        parseSportPoints(payload).sumOf { it.steps }
 
     fun extractFrames(buffer: ByteArray): FrameResult {
         val frames = ArrayList<ByteArray>()

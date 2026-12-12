@@ -131,7 +131,7 @@ class MainActivity : AppCompatActivity(), HaylouBleClient.Listener {
         }
 
     companion object {
-        private const val MAX_LOG_CHARS = 24_000
-        private const val KEEP_LOG_CHARS = 20_000
+        private const val MAX_LOG_CHARS = 80_000
+        private const val KEEP_LOG_CHARS = 70_000
     }
 }
