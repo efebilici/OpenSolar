@@ -1,5 +1,7 @@
 package io.github.efebilici.opensolar.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -21,19 +24,25 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +53,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.efebilici.opensolar.BuildConfig
 import io.github.efebilici.opensolar.ExportState
 import io.github.efebilici.opensolar.MainViewModel
 import io.github.efebilici.opensolar.R
 import io.github.efebilici.opensolar.ble.WatchSession
+import io.github.efebilici.opensolar.companion.LauncherApp
 import io.github.efebilici.opensolar.data.ThemeMode
 import io.github.efebilici.opensolar.ui.components.ChoiceChips
 import io.github.efebilici.opensolar.ui.components.SectionTitle
@@ -74,6 +87,33 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val logs by vm.logs.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
     val exportState by vm.export.collectAsStateWithLifecycle()
+    val companionSettings by vm.companionSettings.collectAsStateWithLifecycle()
+    val companionState by vm.companionState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) vm.refreshCompanionState()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        vm.setBackgroundEnabled(true)
+        vm.refreshCompanionState()
+    }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        vm.refreshCallRelay()
+        if (result[Manifest.permission.READ_PHONE_STATE] == true) {
+            vm.setCallsEnabled(true)
+        }
+        vm.refreshCompanionState()
+    }
 
     val dateStamp = remember { java.time.LocalDate.now().toString() }
     val jsonLauncher = rememberLauncherForActivityResult(
@@ -85,6 +125,7 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showLogs by rememberSaveable { mutableStateOf(false) }
+    var showAppPicker by rememberSaveable { mutableStateOf(false) }
 
     val currentLanguage = vm.currentLanguageTag()
     val selectedLanguage = LanguageOptions.firstOrNull { option ->
@@ -211,6 +252,265 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
+                }
+            }
+        }
+
+        item {
+            SectionTitle(text = stringResource(R.string.companion_title))
+            Spacer(Modifier.height(8.dp))
+            SettingsCard {
+                ToggleRow(
+                    title = stringResource(R.string.background_connection),
+                    body = stringResource(R.string.background_connection_body),
+                    checked = companionSettings.backgroundEnabled,
+                    onCheckedChange = { enabled ->
+                        if (
+                            enabled &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !companionState.notificationPermission
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            vm.setBackgroundEnabled(enabled)
+                        }
+                    },
+                    enabled = device.address != null,
+                )
+                if (device.address == null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.background_connection_requires_watch),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (
+                    companionSettings.backgroundEnabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !companionState.notificationPermission
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.permission_notifications_missing),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.companion_miui_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item {
+            SettingsCard {
+                ToggleRow(
+                    title = stringResource(R.string.notifications_title),
+                    body = stringResource(R.string.notifications_body),
+                    checked = companionSettings.notificationsEnabled,
+                    onCheckedChange = vm::setNotificationsEnabled,
+                )
+                if (!companionSettings.backgroundEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.notifications_need_background),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                PermissionRow(
+                    label = stringResource(R.string.notifications_access),
+                    granted = companionState.notificationAccess,
+                    actionLabel = stringResource(R.string.notifications_open_settings),
+                    onAction = vm::openNotificationAccess,
+                )
+                if (!companionState.notificationAccess) {
+                    Text(
+                        text = stringResource(R.string.notification_access_required),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.notifications_allowlist,
+                    ) + ": " + stringResource(
+                        R.string.allowed_apps_count,
+                        companionSettings.allowedPackages.size,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { showAppPicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.notifications_choose_apps))
+                }
+                if (companionSettings.allowedPackages.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.notifications_allowlist_empty),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(
+                    title = stringResource(R.string.otp_filter),
+                    body = stringResource(R.string.otp_filter_body),
+                    checked = companionSettings.otpFilter,
+                    onCheckedChange = vm::setOtpFilter,
+                )
+            }
+        }
+
+        item {
+            SettingsCard {
+                ToggleRow(
+                    title = stringResource(R.string.calls_title),
+                    body = stringResource(R.string.calls_body),
+                    checked = companionSettings.callsEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !companionState.phonePermission) {
+                            callPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_PHONE_STATE,
+                                    Manifest.permission.ANSWER_PHONE_CALLS,
+                                ),
+                            )
+                        } else {
+                            vm.setCallsEnabled(enabled)
+                        }
+                    },
+                )
+                if (!companionSettings.backgroundEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.calls_need_background),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                PermissionRow(
+                    label = stringResource(R.string.phone_permission_label),
+                    granted = companionState.phonePermission,
+                    actionLabel = stringResource(R.string.calls_grant_permission),
+                    onAction = {
+                        callPermissionLauncher.launch(arrayOf(Manifest.permission.READ_PHONE_STATE))
+                    },
+                )
+                if (companionSettings.callsEnabled && !companionState.answerPermission) {
+                    PermissionRow(
+                        label = stringResource(R.string.answer_permission_label),
+                        granted = false,
+                        actionLabel = stringResource(R.string.calls_grant_permission),
+                        onAction = {
+                            callPermissionLauncher.launch(
+                                arrayOf(Manifest.permission.ANSWER_PHONE_CALLS),
+                            )
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.calls_reject_note),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item {
+            SettingsCard {
+                ToggleRow(
+                    title = stringResource(R.string.music_title),
+                    body = stringResource(R.string.music_body),
+                    checked = companionSettings.musicEnabled,
+                    onCheckedChange = vm::setMusicEnabled,
+                )
+                if (!companionSettings.backgroundEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.music_need_background),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!companionState.notificationAccess) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.notification_access_required),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsCard {
+                Text(
+                    text = stringResource(R.string.protocol_tests_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.protocol_tests_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                val connected = status.state == WatchSession.State.READY
+                OutlinedButton(
+                    onClick = vm::readWatchSettings,
+                    enabled = connected,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.test_read_settings))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = vm::sendTestNotification,
+                    enabled = connected,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.test_notification))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = vm::sendTestCall,
+                    enabled = connected,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.test_call))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = vm::sendTestMusic,
+                        enabled = connected,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.test_music))
+                    }
+                    OutlinedButton(
+                        onClick = vm::clearMusicDisplay,
+                        enabled = connected,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.test_clear_music))
+                    }
                 }
             }
         }
@@ -445,6 +745,175 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             },
         )
     }
+
+    if (showAppPicker) {
+        AppPickerDialog(
+            apps = companionState.installedApps,
+            allowed = companionSettings.allowedPackages,
+            onToggle = vm::setAppAllowed,
+            onDismiss = { showAppPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    label: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(
+                if (granted) {
+                    R.string.notifications_access_granted
+                } else {
+                    R.string.notifications_access_missing
+                },
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (granted) {
+                MaterialTheme.colorScheme.secondary
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+        )
+        if (!granted) {
+            TextButton(onClick = onAction) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppPickerDialog(
+    apps: List<LauncherApp>,
+    allowed: Set<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(apps, query) {
+        if (query.isBlank()) {
+            apps
+        } else {
+            val needle = query.trim().lowercase()
+            apps.filter {
+                it.label.lowercase().contains(needle) ||
+                    it.packageName.lowercase().contains(needle)
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.app_allowlist_title)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.app_allowlist_search)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                        )
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.app_allowlist_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = app.packageName in allowed,
+                                    onCheckedChange = { checked ->
+                                        onToggle(app.packageName, checked)
+                                    },
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.app_allowlist_done))
+            }
+        },
+    )
 }
 
 @Composable

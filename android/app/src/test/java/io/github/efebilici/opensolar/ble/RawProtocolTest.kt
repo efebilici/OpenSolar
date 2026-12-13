@@ -150,4 +150,134 @@ class RawProtocolTest {
     fun batteryPercentHeuristic() {
         assertEquals(78, RawProtocol.batteryPercent(hex("6F 08 70 02 00 01 4E 8F")))
     }
+
+    @Test
+    fun notificationFrameCarriesTypeTitleContentAndTime() {
+        val frame = RawProtocol.notification(
+            RawProtocol.WatchMessage(
+                id = 7,
+                type = RawProtocol.SocialType.WHATSAPP,
+                title = "Alice",
+                content = "Hello",
+                timeMillis = 1_700_000_000_000L,
+            ),
+        )
+        assertEquals(0x6F, frame[0].toInt() and 0xFF)
+        assertEquals(0x79, frame[1].toInt() and 0xFF)
+        assertEquals(0x71, frame[2].toInt() and 0xFF)
+        assertEquals(0x8F, frame.last().toInt() and 0xFF)
+
+        val payloadLength = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+        assertEquals(frame.size - 6, payloadLength)
+        val innerLength = (frame[5].toInt() and 0xFF) or ((frame[6].toInt() and 0xFF) shl 8)
+        assertEquals(payloadLength - 2, innerLength)
+        val id = (frame[7].toInt() and 0xFF) or
+            ((frame[8].toInt() and 0xFF) shl 8) or
+            ((frame[9].toInt() and 0xFF) shl 16) or
+            ((frame[10].toInt() and 0xFF) shl 24)
+        assertEquals(7, id)
+        assertEquals(0, frame[11].toInt())
+
+        val tlvs = parseNotificationTlvs(frame)
+        assertEquals(RawProtocol.SocialType.WHATSAPP, tlvs[1]?.first()?.toInt()?.and(0xFF))
+        assertEquals("Alice", tlvs[2]?.toString(Charsets.UTF_8))
+        assertEquals("Hello", tlvs[3]?.toString(Charsets.UTF_8))
+        assertEquals(15, tlvs[4]?.size)
+        assertTrue(tlvs[5] == null)
+    }
+
+    @Test
+    fun incomingCallAddsPhoneTlvAndHangUpDoesNot() {
+        val incoming = RawProtocol.incomingCall(
+            id = 3,
+            name = "Alice",
+            phone = "+905551112233",
+            timeMillis = 1_700_000_000_000L,
+        )
+        val incomingTlvs = parseNotificationTlvs(incoming)
+        assertEquals(RawProtocol.SocialType.INCOMING_CALL, incomingTlvs[1]?.first()?.toInt()?.and(0xFF))
+        assertEquals("+905551112233", incomingTlvs[5]?.toString(Charsets.UTF_8))
+        assertEquals("+905551112233", incomingTlvs[3]?.toString(Charsets.UTF_8))
+
+        val ended = RawProtocol.hangUpCall(
+            id = 4,
+            name = "Alice",
+            phone = "+905551112233",
+            timeMillis = 1_700_000_000_000L,
+        )
+        val endedTlvs = parseNotificationTlvs(ended)
+        assertEquals(RawProtocol.SocialType.OFF_CALL, endedTlvs[1]?.first()?.toInt()?.and(0xFF))
+        assertTrue(endedTlvs[5] == null)
+    }
+
+    @Test
+    fun utf8TruncationKeepsCodePointsWhole() {
+        assertEquals("Ağa", RawProtocol.truncateUtf8("Ağaç", 4))
+        assertEquals("A", RawProtocol.truncateUtf8("A😀", 4))
+        assertEquals("A😀", RawProtocol.truncateUtf8("A😀", 5))
+    }
+
+    @Test
+    fun musicInfoMatchesVendorSample() {
+        val frame = RawProtocol.musicInfo(
+            title = "OpenSolar",
+            playback = RawProtocol.MusicPlayback.PLAYING,
+            volume = 50,
+            durationMillis = 180_000,
+            positionMillis = 0,
+        )
+        assertEquals(
+            "6F D0 80 1E 00 03 00 01 00 01 09 4F 70 65 6E 53 6F 6C 61 72 " +
+                "02 01 32 03 04 20 BF 02 00 04 04 00 00 00 00 8F",
+            frame.hex(),
+        )
+    }
+
+    @Test
+    fun clearMusicMatchesVendorFrame() {
+        assertEquals("6F D0 80 03 00 03 FF 00 8F", RawProtocol.clearMusic().hex())
+    }
+
+    @Test
+    fun settingsFramesMatchReadAndRestorePaths() {
+        assertEquals("6F 9E 70 01 00 00 8F", RawProtocol.socialSwitches().hex())
+        assertEquals("6F 9E 70 01 00 01 8F", RawProtocol.supportedSocialTypes().hex())
+        assertEquals("6F 90 70 01 00 00 8F", RawProtocol.featureSwitches().hex())
+        assertEquals(
+            "6F 9E 71 22 00 00 00 " + "00 ".repeat(32).trim() + " 8F",
+            RawProtocol.setSocialSwitches(ByteArray(32)).hex(),
+        )
+        assertEquals(
+            "6F 90 71 05 00 00 01 00 00 00 8F",
+            RawProtocol.setFeatureSwitches(1).hex(),
+        )
+    }
+
+    @Test
+    fun inboundEventParsers() {
+        assertEquals(3, RawProtocol.musicOperation(hex("6F D0 80 01 00 03 8F")))
+        assertEquals(0, RawProtocol.musicOperation(hex("6F D0 80 01 00 00 8F")))
+        assertEquals(RawProtocol.MUSIC_ENTER, RawProtocol.musicOperation(hex("6F D0 70 00 00 8F")))
+        assertTrue(RawProtocol.isRingOff(hex("6F DC 80 01 00 01 8F")))
+        assertTrue(!RawProtocol.isRingOff(hex("6F DC 80 01 00 00 8F")))
+    }
+
+    private fun parseNotificationTlvs(frame: ByteArray): Map<Int, ByteArray> {
+        val payloadLength = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+        val end = 5 + payloadLength
+        var index = 12
+        val result = HashMap<Int, ByteArray>()
+        while (index + 2 < end) {
+            val length = (frame[index].toInt() and 0xFF) or
+                ((frame[index + 1].toInt() and 0xFF) shl 8)
+            if (length < 1) break
+            val tag = frame[index + 2].toInt() and 0xFF
+            val valueStart = index + 3
+            val valueEnd = valueStart + length - 1
+            if (valueEnd > frame.size - 1) break
+            result[tag] = frame.copyOfRange(valueStart, valueEnd)
+            index += 2 + length
+        }
+        return result
+    }
 }

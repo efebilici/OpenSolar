@@ -373,6 +373,61 @@ hr:      08 23 10 00 18 80 E2 CF AA 06 A2 02 02 08 0A E8 02 03
 4. Multi-frame responses must be reassembled by the frame length, not by BLE
    notification boundaries.
 
+## Companion frames (v2.1)
+
+Verified against the Huawo SDK and, where noted, on the watch on 2026-12-14.
+
+### Notifications and calls
+
+`PushMessage` builds one logical frame:
+
+```
+6F 79 71 <payloadLen LE16> <bodyLen LE16> <id LE32> 00 <TLVs> 8F
+```
+
+`bodyLen = 5 + TLV bytes`; TLVs are `[valueLen+1 LE16][tag][value]`. Tags:
+`01` type, `02` title (90 UTF-8 bytes max), `05` phone (type 5/126 only),
+`03` content (237 bytes safe on LS18), `04` time (`yyyyMMddTHHmmss`). Order:
+type, title, phone, content, time.
+
+- Incoming call: type `5` (`SocialType.IncomingCall`), title = caller name,
+  content/phone = number. This exact frame was accepted on the watch with
+  `6F 01 81 02 00 79 00 8F`.
+- Ended/rejected: type `6` (`OffCall`), title = name, content = number.
+- Missed call: type `0` (`MissedCall`).
+- Watch reject/hang-up: inbound `6F DC 80 01 00 01 8F` → the vendor app calls
+  `TelecomManager.endCall()`. The frame is interpreted, not written by us.
+- The vendor SDK splits the logical frame into 20-byte BLE writes; wait for the
+  `0x79` ack before sending the next message.
+
+### Music
+
+```
+6F D0 80 <payloadLen LE16> 03 <TLVs> 8F
+```
+
+Music TLVs are `[type][len][value]`: `00` state (0 playing, 1 paused),
+`01` title (≤252 bytes; OpenSolar caps at 200), `02` volume 0..255, `03`
+duration LE32, `04` position LE32. Duration/position are milliseconds. No
+album art or artist field. `03 FF 00` clears the display.
+
+Watch keys: `6F D0 80 01 00 <op> 8F` with 0 play, 1 pause, 2 previous, 3 next;
+`6F D0 70 00 00 8F` means the music screen opened. Volume ops 4–6 are ignored.
+Music frames are `VoidTask`s: no `0x79` ack.
+
+### Watch settings
+
+| Read | Frame |
+|---|---|
+| Social 256-bit bitmap | `6F 9E 70 01 00 00 8F` |
+| Supported social types | `6F 9E 70 01 00 01 8F` |
+| Feature bitmap | `6F 90 70 01 00 00 8F` |
+
+Observed on the test LS18: social bitmap
+`BB FF 37 04 28 00 00 02 00 00 81 08 00 C4 03 00 ...`; feature bitmap
+`F8 D3 20 20`. `CallsRemind=4`, `MissedCallsRemind=5`, `MessageRemind=6`,
+`SocialRemind=7`. No settings write is performed by OpenSolar by default.
+
 ## References
 
 - Local decompilation of Haylou Fun 4.0.10 (`com.huawo.sdk.bluetoothsdk`) and

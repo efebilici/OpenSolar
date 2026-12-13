@@ -5,8 +5,9 @@ An open-source, local-first Android companion for the **Haylou Solar Pro
 
 OpenSolar connects directly to the watch over Bluetooth Low Energy, reads its
 health data, keeps it **on the phone**, and shows it in a modern Compose UI.
-There are no accounts, no cloud, no analytics, and the app has **no internet
-permission**.
+The v2.1 development line adds an optional foreground companion for
+notifications, call alerts and music controls. There are no accounts, no cloud,
+no analytics, and the app has **no internet permission**.
 
 > Unofficial project. Not affiliated with or endorsed by Haylou.
 > Not a medical device.
@@ -22,10 +23,32 @@ permission**.
 Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
-> Download the debug-signed **v2.0.0** APK from
+> Download the debug-signed **v2.0.0** stable APK from
 > [GitHub Releases](https://github.com/efebilici/cse317-haylou-ls18/releases/tag/v2.0.0).
+> The v2.1 companion features are in development (`2.1.0-dev`).
 
-## Features (v2.0.0)
+## Features
+
+### v2.1 companion features (in development)
+
+- **Background connection**: an optional foreground service keeps the BLE link
+  alive while the app is closed, with a low-importance persistent notification
+  and Pause/Disconnect actions. It reconnects with a 5–60 s backoff.
+- **Notifications**: opt-in per-app allowlist, off by default. Own, ongoing,
+  group-summary, progress and media notifications are skipped; an OTP/2FA
+  filter is on by default. Text is sent to the watch in memory only.
+- **Calls**: incoming, missed and ended alerts over BLE. If the watch sends its
+  reject/hang-up event and call control is granted, OpenSolar ends the phone
+  call with the public `TelecomManager.endCall()` API. Answering/talking remains
+  the system Bluetooth HFP link; OpenSolar does not carry call audio.
+- **Music**: current title/artist and play state to the watch, plus
+  play/pause/previous/next from the watch. Volume is displayed but not changed.
+- **Protocol tests**: read-only watch bitmap queries and one-tap transient test
+  frames for notification, call and music verification.
+- **Privacy defaults**: no internet, no notification history, no caller/media
+  storage, and the companion relays are off until you enable them.
+
+### Health and history (v2.0.0)
 
 - **Pairing**: scan for nearby devices and connect explicitly; no hidden
   auto-connect to the first device found.
@@ -69,11 +92,15 @@ MainActivity / Compose UI
 MainViewModel ── WatchRepository ── Room (health history + sync cursors)
         │                │
         │                └── WatchSession (BLE scan/connect/GATT queue,
-        │                                 live metrics, history queries)
+        │                                 chunked writes, watch events)
         │                              │
         │                              └── RawProtocol (0x6006 frames,
-        │                                                dataset parsers)
-        └── OpenSolarTheme / screens / charts
+        │                                                parsers/builders)
+        └── CompanionController
+                 ├── WatchLinkService (foreground connectedDevice)
+                 ├── SolarNotificationListener (allowlist + OTP filter)
+                 ├── CallRelay (TelephonyCallback/PhoneStateListener)
+                 └── MusicRelay (MediaSessionManager/MediaController)
 ```
 
 - **UI**: Jetpack Compose + Material 3, single activity, bottom navigation.
@@ -84,13 +111,19 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
   `AppContainer` (kept deliberately simple).
 - **Storage**: Room for samples (`sport_records`, `heart_rate_records`,
   `sleep_records`, `stress_records`, `spo2_records`, `sync_state`) and
-  DataStore for the theme.
+  DataStore for the theme, language and companion settings.
 - **Sleep**: `domain/SleepAggregator.kt` mirrors the official SDK's
   `Sleep.addUp` (sessions between `Enter`/`Exit`, interval durations by stage)
   and is unit-tested.
-- **BLE**: `WatchSession` owns the GATT connection, serializes writes, retries
-  busy writes, exposes scan results and live metrics as flows, and provides a
-  `suspend queryHistory(type, start, end)` primitive used by the sync loop.
+- **BLE**: `WatchSession` owns the single GATT connection, serializes writes,
+  retries busy writes, exposes scan results and live metrics as flows, provides
+  a `suspend queryHistory(type, start, end)` primitive, and a 20-byte chunked
+  send path with the `0x79` ack for notification/call frames. Inbound music
+  keys and the watch's `0xDC` reject event are exposed as a `SharedFlow`.
+- **Companion**: `AppContainer` owns one `WatchSession`, one
+  `CompanionController` and the notification/call/music relays.
+  `WatchLinkService` is a foreground host: it starts the connection, mirrors its
+  status in the notification, and never creates a second BLE owner.
 - **Sync**: the first sync plans 30 date-aligned 24-hour windows per dataset.
   Incremental syncs start at each dataset's cursor day and refresh today's
   records; per-dataset cursors mean a failed dataset does not block the others.
@@ -99,18 +132,26 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
   number formatting follow the selected locale.
 - **Export**: JSON (complete document) or a ZIP of CSVs written through the
   Storage Access Framework; no storage permission or internet needed.
-- **Privacy**: the manifest requests only Bluetooth permissions (plus location
-  on Android 11 and below, which BLE scanning requires). No `INTERNET`.
+- **Privacy**: the manifest requests Bluetooth, foreground-service,
+  notification, phone-state and optional call-control permissions, plus
+  notification-listener access. No `INTERNET`. Notification text, caller
+  details and media metadata are never persisted.
   [`PRIVACY.md`](PRIVACY.md) documents all stored data and permissions.
 
 | File | Purpose |
 |---|---|
 | `android/app/src/main/java/.../MainActivity.kt` | Compose host, theme, ViewModel |
-| `.../MainViewModel.kt` | UI state, auto-sync trigger, trend flows |
-| `.../ble/WatchSession.kt` | BLE session, live metrics, history queries |
-| `.../ble/RawProtocol.kt` | `0x6006` frame codec, firmware and dataset parsers |
+| `.../MainViewModel.kt` | UI state, auto-sync trigger, trend flows, companion state |
+| `.../ble/WatchSession.kt` | BLE session, live metrics, history queries, message writes, watch events |
+| `.../ble/RawProtocol.kt` | `0x6006` frame codec, dataset/notification/call/music builders |
 | `.../data/WatchRepository.kt` | sync engine, DB queries, settings |
 | `.../data/OpenSolarDatabase.kt`, `HealthDao.kt` | Room schema and DAO |
+| `.../companion/CompanionController.kt` | service start/stop, permissions, settings, protocol tests |
+| `.../companion/NotificationRelay.kt` | allowlist/OTP filtering and notification frames |
+| `.../companion/CallRelay.kt` | call-state alerts and watch reject → `endCall()` |
+| `.../companion/MusicRelay.kt` | media-session metadata and transport keys |
+| `.../service/WatchLinkService.kt` | foreground connected-device host and notification |
+| `.../service/SolarNotificationListener.kt` | system notification-listener bridge |
 | `.../ui/` | theme, reusable components, Today/Trends/Device screens |
 | `.../ble/Protocol.kt` | legacy Realtek codec kept for reference only |
 
@@ -137,8 +178,13 @@ Requests use `cmd1 = 0x70`; responses use `0x80`.
 Dataset types: `1` steps, `2` activity state, `3` sleep, `4` heart rate,
 `5` stress, `6` SpO2. History payloads are alternating LEB128 key/value pairs;
 key `3` is steps, `7` bpm, `10` stress, `11` SpO2 and `13` sleep state.
-Full byte-level evidence and decoded captures are in
-[`docs/protocol-notes.md`](docs/protocol-notes.md).
+
+Companion writes use the same envelope: notifications/calls are
+`6F 79 71 ...` (20-byte BLE chunks, `0x79` ack), music is `6F D0 80 ...`, and
+the watch's music keys (`0xD0`) and reject event (`0xDC`) arrive on the notify
+characteristics. The exact TLVs, limits and observed watch bitmaps are in
+[`docs/protocol-notes.md`](docs/protocol-notes.md); the vendor investigation is
+in [`docs/investigation/`](docs/investigation/).
 
 ## Build and install
 
@@ -170,6 +216,28 @@ scanning also requires location permission.
 5. Use **Sync now** to refresh; use **Import 30 days** on the Device tab to
    force a full re-import.
 
+### Using the companion features
+
+1. Open **Device → Companion** and enable **Background connection**. Grant the
+   notification permission when asked; the persistent notification shows the
+   connection state and has Pause/Disconnect actions.
+2. For notifications, grant **Notification access** in Android Settings, enable
+   **Notifications**, and choose apps in **Choose apps**. Forwarding starts
+   empty and the OTP filter is on by default.
+3. For calls, enable **Calls** and grant **Phone state**. Grant **Call control**
+   as well if you want the watch's reject/hang-up button to end the call.
+   Answering/talking is the system Bluetooth HFP link, not an OpenSolar audio
+   feature.
+4. For music, grant notification access and enable **Music**. Open a media app
+   and play something; the watch shows the track and its transport keys control
+   the phone. Volume is not changed.
+5. On Xiaomi/Redmi, enable Autostart and set Battery saver to **No restrictions**
+   for reliable background connections. The app does not start itself after a
+   reboot; open it once to re-arm the service.
+6. **Protocol tests** on the Device tab can read the watch's social/feature
+   bitmaps (read-only) or send transient notification, call and music test
+   frames. They do not write persistent watch settings.
+
 ## Tests
 
 ```powershell
@@ -177,11 +245,15 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **45 tests, 0 failures**:
+Current result: **59 tests, 0 failures**:
 
-- `RawProtocolTest` (15): golden request bytes, frame extraction from split
-  notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
-  SpO2 varint parsing.
+- `RawProtocolTest` (22): golden request bytes, frame extraction from split
+  notifications, battery/firmware decoding, step/sleep/heart-rate/stress/SpO2
+  varint parsing, exact notification/call/music builders, settings frames,
+  UTF-8 truncation and inbound music/ring-off parsers.
+- `NotificationFilterTest` (7): own/unknown packages, allowlist, empty and
+  non-clearable notifications, ongoing/group/service flags, call/media/progress
+  categories, the conservative OTP heuristic, and dedupe keys.
 - `ProtocolTest` (9): the legacy Realtek frame checksum/CRC and protobuf codec.
 - `SleepAggregatorTest` (4): Enter/Exit session splitting, stage durations,
   fallback without markers, and empty input.
@@ -221,7 +293,18 @@ Real-device test status on the LS18:
 - [x] Local JSON export and CSV/ZIP export verified on-device (145 sport,
       544 heart-rate, 159 stress and 33 SpO2 records; files written to
       Downloads through the system picker).
-- [ ] Optional background sync (planned).
+- [x] Foreground `connectedDevice` service, persistent notification and
+      reconnect path (v2.1).
+- [x] Read-only social/feature bitmap queries captured from the watch
+      (`social = BB FF 37 04 ...`, `features = F8 D3 20 20`).
+- [x] Test notification accepted with `6F 01 81 02 00 79 00 8F` (v2.1).
+- [x] Incoming call frame accepted with the same `0x79 00` ack (v2.1).
+- [ ] Visual verification of notification, call and music frames on the watch
+      (the user must confirm the display).
+- [ ] Real incoming call + watch reject/hang-up.
+- [ ] Music metadata and transport-key round trip.
+- [ ] Background survival, battery drain and MIUI kill matrix.
+- [ ] `v2.1.0` release.
 
 ## Data export
 
@@ -235,6 +318,7 @@ CSVs. Files are written through the system file picker; the app uploads nothing.
 ```
 android/                 Android app (the deliverable)
 docs/protocol-notes.md   byte-level protocol notes and evidence
+docs/investigation/     v2.1 notifications/calls/music/service research
 docs/screenshots/        v2 UI screenshots
 src/haylou/              Python reference codec used during discovery
 scripts/                 Python BLE/GATT research helpers
@@ -252,8 +336,11 @@ is the product.
   [`PRIVACY.md`](PRIVACY.md) for the full policy.
 - JSON/CSV exports are written only to the location you choose in the system
   file picker; the app does not upload them.
-- The only write sent to the watch is a clock sync. History queries are
-  read-only. No bind, factory-reset, firmware-update or OTA commands.
+- Watch writes are limited to a clock sync and the companion frames you enable
+  (notification/call alerts, music info). History and bitmap queries are
+  read-only. No bind, factory-reset, firmware-update, OTA or watchface writes.
+- Notification text, caller details and media metadata are held in memory only
+  for the send and are never persisted. Companion relays are off by default.
 - The app automatically **replaces** duplicate timestamps during sync; deleting
   local data does not touch the watch.
 

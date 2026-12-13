@@ -1,6 +1,6 @@
 # OpenSolar Privacy Policy
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 OpenSolar is an unofficial, open-source companion app for the Haylou Solar Pro
 (LS18) smartwatch. This document describes exactly what the app stores and what
@@ -12,10 +12,14 @@ it does **not** do.
   storage.
 - The app has **no internet permission**. There are no accounts, ads, analytics,
   telemetry or crash-reporting services.
-- You can export your data to a file of your choice and delete all local data at
-  any time.
-- The app only sends a clock sync and read-only health queries to the watch.
-  It never sends firmware updates, factory resets or OTA commands.
+- You can export your data to a file of your choice and delete your health
+  history at any time.
+- Companion features (notifications, call alerts, music) are **off by default**
+  and require explicit permissions. Notification text, caller details and media
+  metadata are never written to disk.
+- The app only sends a clock sync, read-only queries, and the companion frames
+  you enable. It never sends firmware updates, factory resets, OTA commands or
+  watchface writes.
 
 ## Data stored on the phone
 
@@ -27,37 +31,80 @@ it does **not** do.
 | Stress samples | Stress history and charts |
 | SpO2 samples | Blood-oxygen history and charts |
 | Device name, address, firmware version | Device screen |
-| App settings (theme) | Appearance |
+| App settings: theme, language, companion toggles, allowed package names | Appearance and companion features |
 | Sync cursors and timestamps | Incremental history sync |
 
 Storage locations:
 
 - Health samples and sync cursors: a Room/SQLite database in the app's private
   data directory.
-- Theme preference: Android DataStore in private storage.
+- Theme, language and companion settings: Android DataStore in private storage.
 - Last device name/address/firmware: app-private SharedPreferences.
 
-Android backups are disabled (`android:allowBackup="false"`), so this data is
-not copied to Google backups by the app.
+The following are **not** stored: notification titles or text, notification
+history, caller names or numbers, call history, media titles/artists, playback
+history, or a list of your notifications. They exist only in memory while a
+companion frame is being built and sent.
+
+Android backups are disabled (`android:allowBackup="false"`), so the app does not
+copy this data to Google backups.
 
 ## Permissions
 
-| Permission | Why |
+| Permission / access | Why |
 |---|---|
 | `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` (Android 12+) | Find and connect to the watch |
 | `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION` (Android 11 and below, max SDK 30) | Android requires location permission for BLE scanning on older versions |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | Keep the watch link alive while the app is in the background |
+| `POST_NOTIFICATIONS` (Android 13+) | Show the persistent background-connection notification |
+| `READ_PHONE_STATE` | Detect incoming calls so the watch can alert you |
+| `ANSWER_PHONE_CALLS` (optional) | Let the watch's reject/hang-up button end the phone call |
+| Notification listener access (special access) | Read notifications for the allowlist and find the active media session |
 | No `INTERNET` permission | The app cannot upload your data |
 
-The app asks for Bluetooth permission only when you start a scan. Location is
-never used to determine your position.
+Bluetooth permission is requested when you scan. Notification listener access is
+requested only from the Companion settings card. Phone permissions are requested
+only when you enable Calls or use the call-control action.
+
+## Notification access
+
+Notification access is powerful, so the app is deliberately restrictive:
+
+- Forwarding is **off by default**, and the per-app allowlist starts empty.
+- Only notifications from allowlisted packages are forwarded.
+- The app never forwards its own notifications, ongoing/progress notifications,
+  group summaries, media/transport notifications, or call notifications (calls
+  use the separate call relay).
+- The OTP/2FA filter is **on by default**; it skips notifications that contain a
+  verification keyword and a code-like number.
+- Notification text is held in memory only for the duration of the send. It is
+  never stored in Room, DataStore, SharedPreferences or a file.
+- The debug log records event type/size and protocol frames, not notification
+  text. Debug builds also mirror the in-app log to Android logcat under the
+  `OpenSolar` tag.
+
+You can revoke notification access at any time in Android Settings. Notifications
+and music stop immediately; the BLE connection is unaffected.
 
 ## Watch communication
 
 - The app performs a clock sync and read-only queries for battery, heart rate,
-  steps, sleep, stress, SpO2, device info and user info.
+  steps, sleep, stress, SpO2, device info, user info, and the watch's social and
+  feature bitmaps.
+- When you enable Notifications, the app sends message frames for allowlisted
+  notifications. The watch does not send notification history back.
+- When you enable Calls, the app reads the phone's call state and sends
+  "Incoming call", "Missed call" and "Call ended" alerts. If the watch sends its
+  reject/hang-up event and you granted call control, the app calls the public
+  `TelecomManager.endCall()` API. OpenSolar does not answer calls, access call
+  audio, route audio or record calls. Call audio, when available, is the phone's
+  standard Bluetooth HFP/SCO link to the watch.
+- When you enable Music, the app sends the active track title and playback
+  position and handles play/pause/previous/next from the watch. It reads the
+  phone's media volume only to fill the watch's display field; it does not change
+  the volume.
 - It does **not** send bind, unbind, factory reset, firmware update, OTA,
   watchface or contact writes.
-- Watch data is stored locally as described above.
 
 ## Exports
 
@@ -69,27 +116,16 @@ for it.
 ## Debug log
 
 The in-app debug log is kept in memory only. It is cleared when the app process
-ends and is never written to disk or uploaded. It may contain device
-identifiers and protocol frames, but no notification content or call details
-(the app does not have those features yet).
+ends and is never written to disk or uploaded. It may contain device identifiers
+and protocol frames, but no notification content, caller numbers or media
+metadata. Debug builds mirror the same lines to Android logcat.
 
 ## Deleting your data
 
-**Device → Privacy → Delete all local data** removes all health samples, sync
-cursors and derived state from the phone. The watch is not modified. Uninstalling
-the app removes its private storage as well.
-
-## Future companion features
-
-Notification forwarding, call alerts and music controls are planned for a later
-version. They will require additional permissions (notification access,
-phone state, optional call actions). Before those features ship, this document
-will be updated with exactly what is read, what is forwarded and what is stored.
-The design intent is:
-
-- notification content and caller/media details are not persisted;
-- notification forwarding is opt-in, with a per-app allowlist;
-- no internet permission is added.
+**Device → Privacy → Delete all local data** removes all synced health samples
+and sync cursors from the phone. The watch is not modified. Companion settings
+and the saved device address remain until you uninstall the app or clear its
+storage; uninstalling removes the app's private storage as well.
 
 ## Medical disclaimer
 

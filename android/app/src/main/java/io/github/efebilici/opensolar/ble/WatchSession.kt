@@ -14,18 +14,29 @@ import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
+import io.github.efebilici.opensolar.BuildConfig
 import io.github.efebilici.opensolar.model.WatchMetrics
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
@@ -66,6 +77,11 @@ class WatchSession(context: Context) {
         val firmware: String? = null,
     )
 
+    sealed interface WatchEvent {
+        data class MusicOperation(val operation: Int) : WatchEvent
+        data object RingOff : WatchEvent
+    }
+
     private val appContext = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
     private val bluetoothManager =
@@ -78,6 +94,9 @@ class WatchSession(context: Context) {
     private val _metrics = MutableStateFlow(WatchMetrics())
     val metrics: StateFlow<WatchMetrics> = _metrics.asStateFlow()
 
+    private val _events = MutableSharedFlow<WatchEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<WatchEvent> = _events.asSharedFlow()
+
     private val _scanResults = MutableStateFlow<List<ScanDevice>>(emptyList())
     val scanResults: StateFlow<List<ScanDevice>> = _scanResults.asStateFlow()
 
@@ -87,11 +106,27 @@ class WatchSession(context: Context) {
     private val devicePreferences =
         appContext.getSharedPreferences("opensolar_device", Context.MODE_PRIVATE)
 
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)
+            if (state == BluetoothAdapter.STATE_ON && autoReconnect && !ready && !manualDisconnect) {
+                connectLastDevice()
+            }
+        }
+    }
+
     init {
         _device.value = DeviceDetails(
             name = devicePreferences.getString("name", null),
             address = devicePreferences.getString("address", null),
             firmware = devicePreferences.getString("firmware", null),
+        )
+        ContextCompat.registerReceiver(
+            appContext,
+            bluetoothStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
     }
 
@@ -108,11 +143,18 @@ class WatchSession(context: Context) {
     private var characteristicWriteInProgress = false
     private var writeCooldown = false
     private var writeRetries = 0
+    @Volatile
     private var ready = false
+    @Volatile
     private var manualDisconnect = false
+    @Volatile
+    private var autoReconnect = false
     private var reconnectAttempts = 0
     private var lastDevice: BluetoothDevice? = null
     private var rxBuffer = ByteArray(0)
+    @Volatile
+    private var pendingMessageAck: CompletableDeferred<Boolean>? = null
+    private val messageMutex = Mutex()
 
     private var pollTick = 0
     private var polling = false
@@ -216,7 +258,7 @@ class WatchSession(context: Context) {
                 stopPolling()
                 closeGatt()
                 setState(State.DISCONNECTED, "Disconnected (status $status)")
-                if (!manualDisconnect && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+                if (!manualDisconnect && (autoReconnect || reconnectAttempts < MAX_RECONNECT_ATTEMPTS)) {
                     scheduleReconnect()
                 }
             } else if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -395,6 +437,7 @@ class WatchSession(context: Context) {
     }
 
     fun disconnect() {
+        autoReconnect = false
         manualDisconnect = true
         handler.removeCallbacksAndMessages(null)
         stopScanInternal()
@@ -407,11 +450,78 @@ class WatchSession(context: Context) {
     }
 
     fun close() {
+        autoReconnect = false
         manualDisconnect = true
         handler.removeCallbacksAndMessages(null)
         stopScanInternal()
         stopPolling()
         closeGatt()
+        runCatching { appContext.unregisterReceiver(bluetoothStateReceiver) }
+    }
+
+    fun hasSavedDevice(): Boolean =
+        !devicePreferences.getString("address", null).isNullOrBlank()
+
+    /** Reconnect to the last selected watch without scanning. */
+    fun connectLastDevice() {
+        if (ready) return
+        val address = devicePreferences.getString("address", null)
+        if (address.isNullOrBlank()) {
+            log("no saved watch address")
+            return
+        }
+        runCatching { connect(address) }
+            .onFailure { log("connect last failed: ${it.message}") }
+    }
+
+    /**
+     * Keep the BLE link alive across disconnects with a 5s..60s backoff.
+     * The foreground service enables this; manual use keeps the old 5-try cap.
+     */
+    fun setAutoReconnect(enabled: Boolean) {
+        autoReconnect = enabled
+        if (!enabled || ready || manualDisconnect) return
+        val state = _status.value.state
+        if (state == State.IDLE || state == State.DISCONNECTED || state == State.ERROR) {
+            connectLastDevice()
+        }
+    }
+
+    /**
+     * Send one logical notification/call frame in 20-byte chunks, matching
+     * the vendor SDK, and wait for the 0x79 acknowledgement.
+     *
+     * Returns false when the watch is not ready or the ack times out. Callers
+     * must not retry blindly; a late ack can still mean the message arrived.
+     */
+    suspend fun sendMessage(frame: ByteArray): Boolean = messageMutex.withLock {
+        withContext(Dispatchers.Main.immediate) {
+            if (!ready) return@withContext false
+            val ack = CompletableDeferred<Boolean>()
+            pendingMessageAck = ack
+            try {
+                log("send message len=${frame.size}")
+                enqueueChunks(frame)
+                withTimeoutOrNull(MESSAGE_ACK_TIMEOUT_MS) { ack.await() } ?: false
+            } finally {
+                pendingMessageAck = null
+            }
+        }
+    }
+
+    /** Send a whole read-only query frame (no 0x79 ack expected). */
+    suspend fun sendQuery(frame: ByteArray): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (!ready) return@withContext false
+        sendRaw(frame)
+        true
+    }
+
+    /** Send music info; SetDeviceMusicInfo is a VoidTask, so no 0x79 ack. */
+    suspend fun sendMusicFrame(frame: ByteArray): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (!ready) return@withContext false
+        log("send music len=${frame.size}")
+        enqueueChunks(frame)
+        true
     }
 
     /** Reload the current live snapshot. */
@@ -567,12 +677,24 @@ class WatchSession(context: Context) {
     }
 
     private fun scheduleReconnect() {
-        reconnectAttempts++
-        val delay = 2_000L * reconnectAttempts
-        log("reconnect attempt $reconnectAttempts in ${delay}ms")
+        if (manualDisconnect) return
+        val auto = autoReconnect
+        if (!auto && reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return
+        val attempt = reconnectAttempts++
+        val delay = if (auto) {
+            (AUTO_RECONNECT_BASE_MS shl attempt.coerceAtMost(4))
+                .coerceAtMost(AUTO_RECONNECT_MAX_DELAY_MS)
+        } else {
+            2_000L * (attempt + 1)
+        }
+        log("reconnect attempt ${attempt + 1} in ${delay}ms")
         handler.postDelayed({
+            if (manualDisconnect || ready) return@postDelayed
+            if (auto && !autoReconnect) return@postDelayed
             val device = lastDevice
-            if (!manualDisconnect && device != null && reconnectAttempts <= MAX_RECONNECT_ATTEMPTS) {
+            if (device == null) {
+                connectLastDevice()
+            } else {
                 @SuppressLint("MissingPermission")
                 gatt = device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             }
@@ -605,6 +727,17 @@ class WatchSession(context: Context) {
         if (!ready) return
         writeQueue.add(frame)
         log("-> ${frame.toHex()}")
+        drainWriteQueue()
+    }
+
+    /** Queue a logical frame as 20-byte BLE writes, matching the vendor SDK. */
+    private fun enqueueChunks(frame: ByteArray) {
+        var offset = 0
+        while (offset < frame.size) {
+            val end = (offset + MESSAGE_CHUNK_SIZE).coerceAtMost(frame.size)
+            writeQueue.add(frame.copyOfRange(offset, end))
+            offset = end
+        }
         drainWriteQueue()
     }
 
@@ -686,6 +819,21 @@ class WatchSession(context: Context) {
         val payloadEnd = (5 + length).coerceAtMost(frame.size - 1)
         val payload = frame.copyOfRange(5, payloadEnd)
         val values = payload.map { it.toInt() and 0xFF }
+
+        if (
+            cmd0 == 0x01 && cmd1 == 0x81 && payload.size >= 2 &&
+            (payload[0].toInt() and 0xFF) == 0x79
+        ) {
+            pendingMessageAck?.complete((payload[1].toInt() and 0xFF) == 0)
+            return
+        }
+
+        RawProtocol.musicOperation(frame)?.let { operation ->
+            _events.tryEmit(WatchEvent.MusicOperation(operation))
+        }
+        if (RawProtocol.isRingOff(frame)) {
+            _events.tryEmit(WatchEvent.RingOff)
+        }
 
         when {
             cmd0 == 0x08 -> {
@@ -781,6 +929,8 @@ class WatchSession(context: Context) {
         sportPollActive = false
         awaitingSportCount = false
         sportStepsTotal = 0
+        pendingMessageAck?.complete(false)
+        pendingMessageAck = null
     }
 
     @SuppressLint("MissingPermission")
@@ -806,6 +956,7 @@ class WatchSession(context: Context) {
     private fun log(message: String) {
         val line = "[${timeFormat.format(Date())}] $message"
         _logs.value = (_logs.value + line).takeLast(MAX_LOG_LINES)
+        if (BuildConfig.DEBUG) Log.d("OpenSolar", line)
     }
 
     private fun ByteArray.toHex(): String = joinToString(" ") { String.format("%02X", it) }
@@ -819,5 +970,9 @@ class WatchSession(context: Context) {
         private const val MAX_HISTORY_FRAMES = 32
         private const val MAX_LOG_LINES = 400
         private const val MAX_RECONNECT_ATTEMPTS = 5
+        private const val MESSAGE_CHUNK_SIZE = 20
+        private const val MESSAGE_ACK_TIMEOUT_MS = 5_000L
+        private const val AUTO_RECONNECT_BASE_MS = 5_000L
+        private const val AUTO_RECONNECT_MAX_DELAY_MS = 60_000L
     }
 }

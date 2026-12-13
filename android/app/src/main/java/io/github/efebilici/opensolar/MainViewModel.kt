@@ -5,9 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.efebilici.opensolar.ble.WatchSession
+import io.github.efebilici.opensolar.companion.CompanionController
+import io.github.efebilici.opensolar.companion.LauncherApp
+import io.github.efebilici.opensolar.data.CompanionSettings
 import io.github.efebilici.opensolar.data.ExportManager
 import io.github.efebilici.opensolar.data.WatchRepository
-import io.github.efebilici.opensolar.ble.WatchSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +21,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -36,12 +41,33 @@ data class TodayUiState(
     val lastUpdatedMillis: Long = 0L,
 )
 
+data class CompanionUiState(
+    val notificationAccess: Boolean = false,
+    val phonePermission: Boolean = false,
+    val answerPermission: Boolean = false,
+    val notificationPermission: Boolean = false,
+    val installedApps: List<LauncherApp> = emptyList(),
+)
+
 class MainViewModel(
     private val repository: WatchRepository,
     private val exporter: ExportManager,
+    private val companion: CompanionController,
 ) : ViewModel() {
 
+    private var cachedApps: List<LauncherApp>? = null
+
+    private val _companionState = MutableStateFlow(CompanionUiState())
+    val companionState: StateFlow<CompanionUiState> = _companionState.asStateFlow()
+
+    val companionSettings: StateFlow<CompanionSettings> = companion.settingsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        CompanionSettings(),
+    )
+
     init {
+        companion.ensureBackgroundService()
         viewModelScope.launch {
             repository.status
                 .map { it.state }
@@ -52,6 +78,7 @@ class MainViewModel(
                     }
                 }
         }
+        refreshCompanionState()
     }
 
     val status = repository.status
@@ -188,7 +215,9 @@ class MainViewModel(
 
     fun connect(address: String) = repository.connect(address)
 
-    fun disconnect() = repository.disconnect()
+    fun disconnect() = companion.disconnect()
+
+    fun hasSavedDevice(): Boolean = companion.hasSavedDevice()
 
     fun syncNow() = repository.syncNow()
 
@@ -230,12 +259,57 @@ class MainViewModel(
 
     fun spo2Since(from: Long) = repository.spo2Since(from)
 
+    fun setBackgroundEnabled(enabled: Boolean) = companion.setBackgroundEnabled(enabled)
+
+    fun setNotificationsEnabled(enabled: Boolean) = companion.setNotificationsEnabled(enabled)
+
+    fun setOtpFilter(enabled: Boolean) = companion.setOtpFilter(enabled)
+
+    fun setCallsEnabled(enabled: Boolean) = companion.setCallsEnabled(enabled)
+
+    fun setMusicEnabled(enabled: Boolean) = companion.setMusicEnabled(enabled)
+
+    fun setAppAllowed(packageName: String, allowed: Boolean) =
+        companion.setAppAllowed(packageName, allowed)
+
+    fun openNotificationAccess() = companion.openNotificationAccess()
+
+    fun refreshCallRelay() = companion.refreshCallRelay()
+
+    fun readWatchSettings() = companion.readWatchSettings()
+
+    fun sendTestNotification() = companion.sendTestNotification()
+
+    fun sendTestCall() = companion.sendTestCall()
+
+    fun sendTestMusic() = companion.sendTestMusic()
+
+    fun clearMusicDisplay() = companion.clearMusicDisplay()
+
+    fun refreshCompanionState() {
+        viewModelScope.launch {
+            val apps = cachedApps ?: withContext(Dispatchers.IO) {
+                companion.installedLauncherApps()
+            }.also { cachedApps = it }
+            val notificationAccess = companion.hasNotificationAccess()
+            if (notificationAccess) companion.requestNotificationRebind()
+            _companionState.value = CompanionUiState(
+                notificationAccess = notificationAccess,
+                phonePermission = companion.hasPhonePermission(),
+                answerPermission = companion.hasAnswerPermission(),
+                notificationPermission = companion.hasNotificationPermission(),
+                installedApps = apps,
+            )
+        }
+    }
+
     companion object {
         fun factory(
             repository: WatchRepository,
             exporter: ExportManager,
+            companion: CompanionController,
         ) = viewModelFactory {
-            initializer { MainViewModel(repository, exporter) }
+            initializer { MainViewModel(repository, exporter, companion) }
         }
     }
 }

@@ -1,5 +1,9 @@
 package io.github.efebilici.opensolar.ble
 
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -143,6 +147,243 @@ object RawProtocol {
     /** GetNewestHeartrate: query the latest heart-rate sample. */
     fun newestHeartRate(): ByteArray =
         frame(byteArrayOf(0x62, 0x70), byteArrayOf(1))
+
+    /** Watch social/app types used in notification frames. */
+    object SocialType {
+        const val MISSED_CALL = 0
+        const val SMS = 1
+        const val EMAIL = 3
+        const val CALENDAR = 4
+        const val INCOMING_CALL = 5
+        const val OFF_CALL = 6
+        const val WECHAT = 7
+        const val VIBER = 8
+        const val SNAPCHAT = 9
+        const val WHATSAPP = 10
+        const val FACEBOOK = 12
+        const val GMAIL = 14
+        const val MESSENGER = 15
+        const val INSTAGRAM = 16
+        const val TWITTER = 17
+        const val LINKEDIN = 18
+        const val LINE = 20
+        const val SKYPE = 21
+        const val TELEGRAM = 26
+        const val SLACK = 33
+        const val YOUTUBE = 37
+        const val OTHER = 49
+        const val OUTLOOK = 57
+        const val DISCORD = 97
+        const val CUSTOM = 128
+        const val UNKNOWN = 255
+    }
+
+    data class WatchMessage(
+        val id: Int,
+        val type: Int,
+        val title: String,
+        val content: String,
+        val phone: String? = null,
+        val timeMillis: Long = System.currentTimeMillis(),
+    )
+
+    /**
+     * Build the LS18 notification frame used by the vendor `PushMessage` class.
+     *
+     * The outer length is the payload size (inner length + id + type + TLVs);
+     * the inner length excludes its own two bytes.
+     */
+    fun notification(message: WatchMessage): ByteArray {
+        require(message.id in 1..0xFFFE) { "message id must be 1..65534" }
+        val title = truncateUtf8(message.title, NOTIFICATION_TITLE_MAX_BYTES)
+        val content = truncateUtf8(message.content, NOTIFICATION_CONTENT_MAX_BYTES)
+        val phone = message.phone
+            ?.takeIf { it.isNotBlank() && message.type == SocialType.INCOMING_CALL }
+            ?.let { truncateUtf8(it, NOTIFICATION_PHONE_MAX_BYTES) }
+
+        val tlvs = buildList {
+            add(notificationTlv(1, byteArrayOf(message.type.toByte())))
+            add(notificationTlv(2, title.toByteArray(StandardCharsets.UTF_8)))
+            if (phone != null) {
+                add(notificationTlv(5, phone.toByteArray(StandardCharsets.UTF_8)))
+            }
+            add(notificationTlv(3, content.toByteArray(StandardCharsets.UTF_8)))
+            add(notificationTlv(4, notificationTime(message.timeMillis).toByteArray(StandardCharsets.US_ASCII)))
+        }.fold(ByteArray(0)) { acc, bytes -> acc + bytes }
+
+        val innerLength = 5 + tlvs.size
+        val payload = le16(innerLength) + le32(message.id.toLong()) + byteArrayOf(0) + tlvs
+        return frame(byteArrayOf(0x79, 0x71), payload)
+    }
+
+    fun incomingCall(
+        id: Int,
+        name: String,
+        phone: String? = null,
+        timeMillis: Long = System.currentTimeMillis(),
+    ): ByteArray = notification(
+        WatchMessage(
+            id = id,
+            type = SocialType.INCOMING_CALL,
+            title = name,
+            content = phone.orEmpty(),
+            phone = phone,
+            timeMillis = timeMillis,
+        ),
+    )
+
+    fun hangUpCall(
+        id: Int,
+        name: String,
+        phone: String? = null,
+        timeMillis: Long = System.currentTimeMillis(),
+    ): ByteArray = notification(
+        WatchMessage(
+            id = id,
+            type = SocialType.OFF_CALL,
+            title = name,
+            content = phone.orEmpty(),
+            phone = null,
+            timeMillis = timeMillis,
+        ),
+    )
+
+    fun missedCall(
+        id: Int,
+        name: String,
+        phone: String? = null,
+        timeMillis: Long = System.currentTimeMillis(),
+    ): ByteArray = notification(
+        WatchMessage(
+            id = id,
+            type = SocialType.MISSED_CALL,
+            title = name,
+            content = phone.orEmpty(),
+            phone = phone,
+            timeMillis = timeMillis,
+        ),
+    )
+
+    private fun notificationTlv(tag: Int, value: ByteArray): ByteArray {
+        val length = value.size + 1
+        require(length <= 0xFFFF) { "notification TLV too large" }
+        return le16(length) + byteArrayOf(tag.toByte()) + value
+    }
+
+    private fun notificationTime(millis: Long): String =
+        SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).format(Date(millis))
+
+    /** Truncate on a UTF-8 code-point boundary. */
+    fun truncateUtf8(text: String, maxBytes: Int): String {
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size <= maxBytes) return text
+        val builder = StringBuilder()
+        var used = 0
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            val chars = String(Character.toChars(codePoint))
+            val size = chars.toByteArray(StandardCharsets.UTF_8).size
+            if (used + size > maxBytes) break
+            builder.append(chars)
+            used += size
+            index += Character.charCount(codePoint)
+        }
+        return builder.toString()
+    }
+
+    enum class MusicPlayback { PLAYING, PAUSED, NONE }
+
+    /** Build the `SetDeviceMusicInfo` frame (command 0xD0, sub-command 0x03). */
+    fun musicInfo(
+        title: String?,
+        playback: MusicPlayback,
+        volume: Int,
+        durationMillis: Long,
+        positionMillis: Long,
+    ): ByteArray {
+        if (playback == MusicPlayback.NONE) return clearMusic()
+        val state = if (playback == MusicPlayback.PLAYING) 0 else 1
+        val tlvs = buildList {
+            add(musicTlv(0, byteArrayOf(state.toByte())))
+            if (title != null) {
+                add(musicTlv(1, truncateUtf8(title, MUSIC_TITLE_MAX_BYTES).toByteArray(StandardCharsets.UTF_8)))
+            }
+            add(musicTlv(2, byteArrayOf(volume.coerceIn(0, 255).toByte())))
+            add(musicTlv(3, le32(durationMillis.coerceAtLeast(0L))))
+            add(musicTlv(4, le32(positionMillis.coerceAtLeast(0L))))
+        }.fold(ByteArray(0)) { acc, bytes -> acc + bytes }
+        return frame(byteArrayOf(0xD0.toByte(), 0x80.toByte()), byteArrayOf(3) + tlvs)
+    }
+
+    fun clearMusic(): ByteArray =
+        frame(byteArrayOf(0xD0.toByte(), 0x80.toByte()), byteArrayOf(3, 0xFF.toByte(), 0))
+
+    private fun musicTlv(type: Int, value: ByteArray): ByteArray {
+        require(value.size <= 0xFF) { "music TLV too large" }
+        return byteArrayOf(type.toByte(), value.size.toByte()) + value
+    }
+
+    /** Read the watch's 256-bit per-app social bitmap (32 bytes). */
+    fun socialSwitches(): ByteArray =
+        frame(byteArrayOf(0x9E.toByte(), 0x70), byteArrayOf(0))
+
+    /** Read the social types supported by this watch. */
+    fun supportedSocialTypes(): ByteArray =
+        frame(byteArrayOf(0x9E.toByte(), 0x70), byteArrayOf(1))
+
+    /** Read the 32-bit feature-reminder bitmap. */
+    fun featureSwitches(): ByteArray =
+        frame(byteArrayOf(0x90.toByte(), 0x70), byteArrayOf(0))
+
+    /** Restore the full 32-byte social bitmap. Only call with explicit approval. */
+    fun setSocialSwitches(bitmap: ByteArray): ByteArray {
+        require(bitmap.size == 32) { "social bitmap must be 32 bytes" }
+        return frame(byteArrayOf(0x9E.toByte(), 0x71), byteArrayOf(0, 0) + bitmap)
+    }
+
+    /** Restore the 32-bit feature bitmap. Only call with explicit approval. */
+    fun setFeatureSwitches(bitmap: Long): ByteArray =
+        frame(byteArrayOf(0x90.toByte(), 0x71), byteArrayOf(0) + le32(bitmap))
+
+    /** Last 32 bytes of a bitmap response, or null when the payload is short. */
+    fun parseSocialBitmap(payload: ByteArray): ByteArray? =
+        if (payload.size < 32) null else payload.copyOfRange(payload.size - 32, payload.size)
+
+    fun parseFeatureBitmap(payload: ByteArray): Long? {
+        if (payload.size < 4) return null
+        return leInt(payload, 0, 4)
+    }
+
+    /** Inbound music-key operation; [MUSIC_ENTER] means the music screen opened. */
+    fun musicOperation(frame: ByteArray): Int? {
+        if (frame.size < 6) return null
+        if ((frame[1].toInt() and 0xFF) != 0xD0) return null
+        if ((frame[2].toInt() and 0xFF) == 0x70) return MUSIC_ENTER
+        val length = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+        if (length < 1 || frame.size < 6) return null
+        return frame[5].toInt() and 0xFF
+    }
+
+    /** True when the watch sent its reject/hang-up event (0xDC with payload 0x01). */
+    fun isRingOff(frame: ByteArray): Boolean {
+        if (frame.size < 6) return false
+        if ((frame[1].toInt() and 0xFF) != 0xDC) return false
+        val length = (frame[3].toInt() and 0xFF) or ((frame[4].toInt() and 0xFF) shl 8)
+        return length >= 1 && (frame[5].toInt() and 0xFF) == 1
+    }
+
+    private fun le16(value: Int): ByteArray =
+        byteArrayOf((value and 0xFF).toByte(), ((value shr 8) and 0xFF).toByte())
+
+    private fun le32(value: Long): ByteArray =
+        ByteArray(4) { index -> ((value shr (8 * index)) and 0xFF).toByte() }
+
+    const val MUSIC_ENTER = 0xFF
+    const val NOTIFICATION_TITLE_MAX_BYTES = 90
+    const val NOTIFICATION_CONTENT_MAX_BYTES = 237
+    const val NOTIFICATION_PHONE_MAX_BYTES = 64
+    const val MUSIC_TITLE_MAX_BYTES = 200
 
     data class SportPoint(
         val timeSeconds: Long,
