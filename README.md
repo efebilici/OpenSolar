@@ -22,7 +22,10 @@ permission**.
 Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
-## Features (v2.0.0-alpha4)
+> Download the debug-signed **v2.0.0** APK from
+> [GitHub Releases](https://github.com/efebilici/cse317-haylou-ls18/releases/tag/v2.0.0).
+
+## Features (v2.0.0)
 
 - **Pairing**: scan for nearby devices and connect explicitly; no hidden
   auto-connect to the first device found.
@@ -51,7 +54,9 @@ included too.
   `values-xx/strings.xml` and one `locales_config.xml` entry — see
   [`TRANSLATING.md`](TRANSLATING.md).
 - **Themes**: system, light and dark, with a custom solar amber / teal palette.
-- **Privacy controls**: delete all local data; no telemetry; `allowBackup=false`.
+- **Privacy controls**: export all local health data to **JSON** or a **CSV
+  ZIP** through the system file picker, or delete all local data.
+- **No internet permission**, no telemetry, no accounts, no cloud.
 - **Debug log** for protocol verification and issue reports.
 - **Auto-reconnect** and paced GATT writes for the watch's single-connection
   firmware.
@@ -92,8 +97,11 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
   Live polling pauses while history is downloading.
 - **Language**: Android resources + AppCompat per-app locales; date, time and
   number formatting follow the selected locale.
+- **Export**: JSON (complete document) or a ZIP of CSVs written through the
+  Storage Access Framework; no storage permission or internet needed.
 - **Privacy**: the manifest requests only Bluetooth permissions (plus location
   on Android 11 and below, which BLE scanning requires). No `INTERNET`.
+  [`PRIVACY.md`](PRIVACY.md) documents all stored data and permissions.
 
 | File | Purpose |
 |---|---|
@@ -169,7 +177,7 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **41 tests, 0 failures**:
+Current result: **45 tests, 0 failures**:
 
 - `RawProtocolTest` (15): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, and step/sleep/heart-rate/stress/
@@ -181,6 +189,8 @@ Current result: **41 tests, 0 failures**:
   sleep interval hit testing and interval-centre fractions.
 - `SyncPlannerTest` (6): 30-day initial windows, cursor-day incremental
   windows, 30-day capping, forced imports and future-clock clamping.
+- `ExportDataTest` (4): JSON metadata/records, CSV ZIP entries, CSV escaping
+  and empty exports.
 
 Real-device test status on the LS18:
 
@@ -208,7 +218,17 @@ Real-device test status on the LS18:
 - [x] English/Turkish switch and light/dark themes.
 - [ ] Real overnight sleep records from the watch (the test watch has not been
       worn for a full night yet).
-- [ ] Local export (planned) and optional background sync (planned).
+- [x] Local JSON export and CSV/ZIP export verified on-device (145 sport,
+      544 heart-rate, 159 stress and 33 SpO2 records; files written to
+      Downloads through the system picker).
+- [ ] Optional background sync (planned).
+
+## Data export
+
+All local health data can be exported as a complete JSON document or a ZIP of
+CSVs. Files are written through the system file picker; the app uploads nothing.
+
+<p align="center"><img src="docs/screenshots/v2-export.png" width="320" alt="Export screen" /></p>
 
 ## Repository layout
 
@@ -228,7 +248,10 @@ is the product.
 
 - Health data stays in the app's private Room database on the phone.
   `allowBackup=false`; no cloud, accounts or telemetry.
-- The app requests no `INTERNET` permission.
+- The app requests no `INTERNET` permission. See
+  [`PRIVACY.md`](PRIVACY.md) for the full policy.
+- JSON/CSV exports are written only to the location you choose in the system
+  file picker; the app does not upload them.
 - The only write sent to the watch is a clock sync. History queries are
   read-only. No bind, factory-reset, firmware-update or OTA commands.
 - The app automatically **replaces** duplicate timestamps during sync; deleting

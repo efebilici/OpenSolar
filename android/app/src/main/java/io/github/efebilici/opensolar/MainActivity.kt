@@ -18,7 +18,7 @@ class MainActivity : AppCompatActivity() {
         val container = (application as OpenSolarApp).container
         setContent {
             val vm: MainViewModel = viewModel(
-                factory = MainViewModel.factory(container.repository),
+                factory = MainViewModel.factory(container.repository, container.exporter),
             )
             val themeMode by vm.theme.collectAsStateWithLifecycle()
             OpenSolarTheme(themeMode = themeMode) {

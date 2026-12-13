@@ -1,5 +1,7 @@
 package io.github.efebilici.opensolar.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.efebilici.opensolar.BuildConfig
+import io.github.efebilici.opensolar.ExportState
 import io.github.efebilici.opensolar.MainViewModel
 import io.github.efebilici.opensolar.R
 import io.github.efebilici.opensolar.ble.WatchSession
@@ -70,6 +73,15 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
     val logs by vm.logs.collectAsStateWithLifecycle()
     val sync by vm.sync.collectAsStateWithLifecycle()
+    val exportState by vm.export.collectAsStateWithLifecycle()
+
+    val dateStamp = remember { java.time.LocalDate.now().toString() }
+    val jsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(vm::exportJson) }
+    val zipLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri -> uri?.let(vm::exportCsv) }
 
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showLogs by rememberSaveable { mutableStateOf(false) }
@@ -229,6 +241,74 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 },
                 onSelect = vm::setTheme,
             )
+        }
+
+        item {
+            SectionTitle(text = stringResource(R.string.data))
+            Spacer(Modifier.height(8.dp))
+            SettingsCard {
+                Text(
+                    text = stringResource(R.string.export_data_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.export_data_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            jsonLauncher.launch("opensolar-export-$dateStamp.json")
+                        },
+                        enabled = exportState != ExportState.WORKING,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.export_json))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            zipLauncher.launch("opensolar-export-$dateStamp.zip")
+                        },
+                        enabled = exportState != ExportState.WORKING,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.export_csv))
+                    }
+                }
+                when (exportState) {
+                    ExportState.WORKING -> {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.exporting),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    ExportState.DONE -> {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.export_saved),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+
+                    ExportState.FAILED -> {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.export_failed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    else -> Unit
+                }
+            }
         }
 
         item {

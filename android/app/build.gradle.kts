@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.efebilici.opensolar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.0.0-alpha4"
+        versionCode = 24
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -70,4 +70,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.json:json:20240303")
 }

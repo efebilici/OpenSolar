@@ -73,6 +73,14 @@
     <string name="privacy_title">Gizlilik</string>
     <string name="privacy_body">OpenSolar sağlık verilerinizi yalnızca bu telefonda saklar. Uygulamanın internet izni, hesabı veya telemetrisi yoktur. Yerel verileri istediğiniz zaman silebilirsiniz.</string>
     <string name="delete_data">Tüm yerel verileri sil</string>
+    <string name="data">Veriler</string>
+    <string name="export_data_title">Verilerinizi dışa aktarın</string>
+    <string name="export_data_body">Sistem dosya seçicisinden bir konum seçin. Dosyalar yalnızca seçtiğiniz yere yazılır; hiçbir yere yüklenmez.</string>
+    <string name="export_json">JSON dışa aktar</string>
+    <string name="export_csv">CSV dışa aktar</string>
+    <string name="exporting">Dışa aktarılıyor…</string>
+    <string name="export_saved">Dışa aktarma kaydedildi</string>
+    <string name="export_failed">Dışa aktarma başarısız</string>
     <string name="delete_confirm_title">Yerel veriler silinsin mi?</string>
     <string name="delete_confirm_body">Bu telefondaki tüm eşitlenmiş sağlık geçmişi silinir. Saat etkilenmez.</string>
     <string name="delete">Sil</string>

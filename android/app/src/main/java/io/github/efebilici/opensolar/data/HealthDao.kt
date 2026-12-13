@@ -56,6 +56,21 @@ interface HealthDao {
     @Query("SELECT * FROM sync_state")
     suspend fun syncStates(): List<SyncStateEntity>
 
+    @Query("SELECT * FROM sport_records ORDER BY timeSeconds")
+    suspend fun allSport(): List<SportRecordEntity>
+
+    @Query("SELECT * FROM heart_rate_records ORDER BY timeSeconds")
+    suspend fun allHeartRate(): List<HeartRateEntity>
+
+    @Query("SELECT * FROM sleep_records ORDER BY timeSeconds")
+    suspend fun allSleep(): List<SleepRecordEntity>
+
+    @Query("SELECT * FROM stress_records ORDER BY timeSeconds")
+    suspend fun allStress(): List<StressEntity>
+
+    @Query("SELECT * FROM spo2_records ORDER BY timeSeconds")
+    suspend fun allSpo2(): List<Spo2Entity>
+
     @Query("DELETE FROM sport_records")
     suspend fun clearSport()
 

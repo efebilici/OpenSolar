@@ -73,6 +73,14 @@
     <string name="privacy_title">Privacy</string>
     <string name="privacy_body">OpenSolar stores your health data only on this phone. The app has no internet permission, no accounts, and no telemetry. You can delete all local data at any time.</string>
     <string name="delete_data">Delete all local data</string>
+    <string name="data">Data</string>
+    <string name="export_data_title">Export your data</string>
+    <string name="export_data_body">Choose a destination in the system file picker. Files are written only where you choose; nothing is uploaded.</string>
+    <string name="export_json">Export JSON</string>
+    <string name="export_csv">Export CSV</string>
+    <string name="exporting">Exporting…</string>
+    <string name="export_saved">Export saved</string>
+    <string name="export_failed">Export failed</string>
     <string name="delete_confirm_title">Delete local data?</string>
     <string name="delete_confirm_body">All synced health history on this phone will be removed. The watch is not affected.</string>
     <string name="delete">Delete</string>

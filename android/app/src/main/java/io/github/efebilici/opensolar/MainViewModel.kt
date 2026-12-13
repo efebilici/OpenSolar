@@ -1,16 +1,17 @@
 package io.github.efebilici.opensolar
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import io.github.efebilici.opensolar.data.HeartRateEntity
-import io.github.efebilici.opensolar.data.Spo2Entity
-import io.github.efebilici.opensolar.data.StressEntity
+import io.github.efebilici.opensolar.data.ExportManager
 import io.github.efebilici.opensolar.data.WatchRepository
 import io.github.efebilici.opensolar.ble.WatchSession
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+
+enum class ExportState { IDLE, WORKING, DONE, FAILED }
 
 data class TodayUiState(
     val battery: Int? = null,
@@ -33,7 +36,10 @@ data class TodayUiState(
     val lastUpdatedMillis: Long = 0L,
 )
 
-class MainViewModel(private val repository: WatchRepository) : ViewModel() {
+class MainViewModel(
+    private val repository: WatchRepository,
+    private val exporter: ExportManager,
+) : ViewModel() {
 
     init {
         viewModelScope.launch {
@@ -54,6 +60,9 @@ class MainViewModel(private val repository: WatchRepository) : ViewModel() {
     val device = repository.device
     val logs = repository.logs
     val sync = repository.sync
+
+    private val _export = MutableStateFlow(ExportState.IDLE)
+    val export: StateFlow<ExportState> = _export.asStateFlow()
 
     val theme = repository.theme.stateIn(
         viewModelScope,
@@ -185,6 +194,22 @@ class MainViewModel(private val repository: WatchRepository) : ViewModel() {
 
     fun fullSync() = repository.syncNow(forceFull = true)
 
+    fun exportJson(uri: Uri) = runExport { exporter.exportJson(uri) }
+
+    fun exportCsv(uri: Uri) = runExport { exporter.exportCsvZip(uri) }
+
+    private fun runExport(block: suspend () -> Result<Unit>) {
+        if (_export.value == ExportState.WORKING) return
+        viewModelScope.launch {
+            _export.value = ExportState.WORKING
+            _export.value = if (block().isSuccess) {
+                ExportState.DONE
+            } else {
+                ExportState.FAILED
+            }
+        }
+    }
+
     fun refresh() = repository.refresh()
 
     fun setTheme(mode: io.github.efebilici.opensolar.data.ThemeMode) = repository.setTheme(mode)
@@ -206,8 +231,11 @@ class MainViewModel(private val repository: WatchRepository) : ViewModel() {
     fun spo2Since(from: Long) = repository.spo2Since(from)
 
     companion object {
-        fun factory(repository: WatchRepository) = viewModelFactory {
-            initializer { MainViewModel(repository) }
+        fun factory(
+            repository: WatchRepository,
+            exporter: ExportManager,
+        ) = viewModelFactory {
+            initializer { MainViewModel(repository, exporter) }
         }
     }
 }
