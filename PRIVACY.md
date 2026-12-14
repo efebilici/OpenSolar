@@ -134,6 +134,6 @@ OpenSolar is not a medical device. Readings are for general wellness only.
 ## Contact
 
 Open an issue at
-https://github.com/efebilici/cse317-haylou-ls18/issues
+https://github.com/efebilici/OpenSolar/issues
 
 Source code and license: GPL-3.0-or-later.

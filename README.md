@@ -24,7 +24,7 @@ Screenshots are in Turkish with the dark theme; English and light mode are
 included too.
 
 > Download the debug-signed **v2.0.0** stable APK from
-> [GitHub Releases](https://github.com/efebilici/cse317-haylou-ls18/releases/tag/v2.0.0).
+> [GitHub Releases](https://github.com/efebilici/OpenSolar/releases/tag/v2.0.0).
 > The v2.1 companion features are in development (`2.1.0-dev`).
 
 ## Features
