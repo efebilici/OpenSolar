@@ -29,6 +29,10 @@ Huawo SDK, used to plan OpenSolar v2.1 companion features:
 | `companion-service.md` | `WatchComService`, `MsgNotifyService`, foreground lifecycle, event dispatch |
 | `v2.1-synthesis.md` | merged protocol matrix, LS18 stack resolution, revised milestones and test sequence |
 | `watchface-export.md` | watchface metadata vs image export; evidence and limitations |
+| `watchface-import-flow.md` | LS18 DIY/online watchface UI flow, package dimensions and ID generation |
+| `watchface-import-huawo.md` | Huawo watchface write frames, OTA picture transfer, failure behavior |
+| `watchface-import-sifli.md` | Sifli push protocol/package format; LS20/LS23 only, not LS18 |
+| `watchface-import-risk.md` | read-only preflight, rollback evidence and NO-GO decision |
 
 ## Report template
 
