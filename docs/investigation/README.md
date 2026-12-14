@@ -28,6 +28,7 @@ Huawo SDK, used to plan OpenSolar v2.1 companion features:
 | `music.md` | `SetDeviceMusicInfo`, `SetMusicState`, event transport, media sessions |
 | `companion-service.md` | `WatchComService`, `MsgNotifyService`, foreground lifecycle, event dispatch |
 | `v2.1-synthesis.md` | merged protocol matrix, LS18 stack resolution, revised milestones and test sequence |
+| `watchface-export.md` | watchface metadata vs image export; evidence and limitations |
 
 ## Report template
 
