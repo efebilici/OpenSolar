@@ -245,12 +245,15 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **59 tests, 0 failures**:
+Current result: **68 tests, 0 failures**:
 
 - `RawProtocolTest` (22): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, step/sleep/heart-rate/stress/SpO2
   varint parsing, exact notification/call/music builders, settings frames,
   UTF-8 truncation and inbound music/ring-off parsers.
+- `WorkoutProtocolTest` (9): recorded-workout count/sessions/points request
+  frames, count TLV parser, LEB128 summary/point parsers, delta timing,
+  defaults/sentinels and GPS-marker handling.
 - `NotificationFilterTest` (7): own/unknown packages, allowlist, empty and
   non-clearable notifications, ongoing/group/service flags, call/media/progress
   categories, the conservative OTP heuristic, and dedupe keys.
