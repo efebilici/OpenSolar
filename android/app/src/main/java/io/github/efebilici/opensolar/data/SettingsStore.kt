@@ -22,6 +22,7 @@ data class CompanionSettings(
     val callsEnabled: Boolean = false,
     val musicEnabled: Boolean = false,
     val relayPaused: Boolean = false,
+    val watchCallMode: Boolean = false,
     val allowedPackages: Set<String> = emptySet(),
 )
 
@@ -34,6 +35,7 @@ class SettingsStore(context: Context) {
     private val callsKey = booleanPreferencesKey("companion_calls")
     private val musicKey = booleanPreferencesKey("companion_music")
     private val relayPausedKey = booleanPreferencesKey("companion_relay_paused")
+    private val watchCallModeKey = booleanPreferencesKey("companion_watch_call_mode")
     private val allowedPackagesKey = stringSetPreferencesKey("companion_allowed_packages")
 
     val theme: Flow<ThemeMode> = appContext.dataStore.data.map { preferences ->
@@ -50,6 +52,7 @@ class SettingsStore(context: Context) {
             callsEnabled = preferences[callsKey] ?: false,
             musicEnabled = preferences[musicKey] ?: false,
             relayPaused = preferences[relayPausedKey] ?: false,
+            watchCallMode = preferences[watchCallModeKey] ?: false,
             allowedPackages = preferences[allowedPackagesKey] ?: emptySet(),
         )
     }
@@ -80,6 +83,10 @@ class SettingsStore(context: Context) {
 
     suspend fun setRelayPaused(paused: Boolean) {
         appContext.dataStore.edit { preferences -> preferences[relayPausedKey] = paused }
+    }
+
+    suspend fun setWatchCallMode(enabled: Boolean) {
+        appContext.dataStore.edit { preferences -> preferences[watchCallModeKey] = enabled }
     }
 
     suspend fun setAppAllowed(packageName: String, allowed: Boolean) {

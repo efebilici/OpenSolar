@@ -46,6 +46,7 @@ data class CompanionUiState(
     val phonePermission: Boolean = false,
     val answerPermission: Boolean = false,
     val notificationPermission: Boolean = false,
+    val watchBonded: Boolean = false,
     val installedApps: List<LauncherApp> = emptyList(),
 )
 
@@ -65,6 +66,8 @@ class MainViewModel(
         SharingStarted.WhileSubscribed(5_000),
         CompanionSettings(),
     )
+
+    val callSetup = companion.callSetup
 
     init {
         companion.ensureBackgroundService()
@@ -276,6 +279,10 @@ class MainViewModel(
 
     fun refreshCallRelay() = companion.refreshCallRelay()
 
+    fun setWatchCallMode(enabled: Boolean) = companion.setWatchCallMode(enabled)
+
+    fun openBluetoothSettings() = companion.openBluetoothSettings()
+
     fun readWatchSettings() = companion.readWatchSettings()
 
     fun sendTestNotification() = companion.sendTestNotification()
@@ -298,6 +305,7 @@ class MainViewModel(
                 phonePermission = companion.hasPhonePermission(),
                 answerPermission = companion.hasAnswerPermission(),
                 notificationPermission = companion.hasNotificationPermission(),
+                watchBonded = companion.isWatchBonded(),
                 installedApps = apps,
             )
         }

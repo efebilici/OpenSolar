@@ -251,6 +251,9 @@ class RawProtocolTest {
             "6F 90 71 05 00 00 01 00 00 00 8F",
             RawProtocol.setFeatureSwitches(1).hex(),
         )
+        assertEquals("6F 91 71 02 00 01 01 8F", RawProtocol.btSwitch(true).hex())
+        assertEquals("6F 91 71 02 00 01 00 8F", RawProtocol.btSwitch(false).hex())
+        assertEquals("6F 19 70 01 00 02 8F", RawProtocol.btConnectionState().hex())
     }
 
     @Test

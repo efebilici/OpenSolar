@@ -1,6 +1,7 @@
 package io.github.efebilici.opensolar.companion
 
 import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -23,11 +24,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
 data class LauncherApp(val packageName: String, val label: String)
+
+data class CallSetupState(
+    val working: Boolean = false,
+    val lastResult: Boolean? = null,
+)
 
 class CompanionController(
     private val context: Context,
@@ -38,8 +47,10 @@ class CompanionController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val appContext = context.applicationContext
     private val testMessageId = AtomicInteger(0)
+    private val _callSetup = MutableStateFlow(CallSetupState())
 
     val settingsFlow: Flow<CompanionSettings> = settings.companion
+    val callSetup: StateFlow<CallSetupState> = _callSetup.asStateFlow()
 
     fun hasSavedDevice(): Boolean = session.hasSavedDevice()
 
@@ -165,6 +176,47 @@ class CompanionController(
 
     fun refreshCallRelay() = callRelay.refresh()
 
+    /**
+     * Writes the official BT-call switch. The UI confirms this with the user;
+     * disabling it is the rollback. The classic pairing itself is done by the
+     * system Bluetooth settings, not by a hidden bond API.
+     */
+    fun setWatchCallMode(enabled: Boolean) {
+        if (_callSetup.value.working) return
+        _callSetup.value = CallSetupState(working = true)
+        scope.launch {
+            val ok = session.sendCommandWithAck(RawProtocol.btSwitch(enabled), 0x91)
+            if (ok) settings.setWatchCallMode(enabled)
+            _callSetup.value = CallSetupState(working = false, lastResult = ok)
+        }
+    }
+
+    fun isWatchBonded(): Boolean = runCatching {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = appContext.getSystemService(BluetoothManager::class.java) ?: return false
+        val adapter = manager.adapter ?: return false
+        val address = session.device.value.address
+        val name = session.device.value.name
+        adapter.bondedDevices?.any { device ->
+            (!address.isNullOrBlank() && device.address.equals(address, ignoreCase = true)) ||
+                (!name.isNullOrBlank() && device.name?.contains(name, ignoreCase = true) == true)
+        } == true
+    }.getOrDefault(false)
+
+    fun openBluetoothSettings() {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { appContext.startActivity(intent) }
+    }
+
     /** Read-only watch settings queries. Responses appear in the debug log. */
     fun readWatchSettings() {
         scope.launch {
@@ -173,6 +225,8 @@ class CompanionController(
             session.sendQuery(RawProtocol.supportedSocialTypes())
             delay(250)
             session.sendQuery(RawProtocol.featureSwitches())
+            delay(250)
+            session.sendQuery(RawProtocol.btConnectionState())
         }
     }
 

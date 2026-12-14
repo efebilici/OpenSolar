@@ -186,7 +186,8 @@
     <string name="protocol_tests_body">Bu işlemler saate çerçeve gönderir. Yalnızca kurulum ve doğrulama için kullanın; saat ayarları yazılmaz.</string>
     <string name="test_read_settings">Saat ayarlarını oku</string>
     <string name="test_notification">Test bildirimi</string>
-    <string name="test_call">Test arama uyarısı</string>
+    <string name="test_call">BLE arama çerçevesini test et</string>
+    <string name="test_call_note">Saatin arama ekranı, Bluetooth HFP üzerinden gelen gerçek bir telefon aramasıyla açılır. Bu düğme yalnızca BLE uyarı çerçevesini test eder.</string>
     <string name="test_music">Test müzik bilgisi</string>
     <string name="test_clear_music">Müzik ekranını temizle</string>
     <string name="test_notification_title">OpenSolar testi</string>
@@ -196,4 +197,23 @@
     <string name="notifications_need_background">Bildirimleri saate aktarmak için Arka plan bağlantısını açın.</string>
     <string name="calls_need_background">Arama uyarıları için Arka plan bağlantısını açın.</string>
     <string name="music_need_background">Müzik kontrolleri için Arka plan bağlantısını açın.</string>
+
+    <string name="watch_call_mode_label">Saat arama modu</string>
+    <string name="watch_call_mode_on">Açık</string>
+    <string name="watch_call_mode_off">Kapalı</string>
+    <string name="watch_call_setup_button">Saat aramalarını aç</string>
+    <string name="watch_call_disable_button">Saat aramalarını kapat</string>
+    <string name="watch_call_setup_title">Saat aramaları açılsın mı?</string>
+    <string name="watch_call_setup_body">Saatin resmî Bluetooth arama anahtarını yazar ve ardından telefon sesi cihazı olarak eşleştirmenizi ister. Saat aramalarını kapat ile geri alabilirsiniz. OpenSolar arama uyarısını gönderir ancak arama sesini taşımaz.</string>
+    <string name="watch_call_setup_confirm">Aç</string>
+    <string name="watch_call_disable_title">Saat aramaları kapatılsın mı?</string>
+    <string name="watch_call_disable_body">Saatin Bluetooth arama modunu kapatır. Mevcut Bluetooth eşleşmesi kaldırılmaz; Android Bluetooth ayarlarından eşleşmeyi kaldırabilirsiniz.</string>
+    <string name="watch_call_disable_confirm">Kapat</string>
+    <string name="watch_call_pair_hint">Şimdi Android Bluetooth ayarlarını açın ve saati Telefon sesi / Aramalar etkin olarak eşleştirin.</string>
+    <string name="watch_call_open_settings">Bluetooth ayarlarını aç</string>
+    <string name="watch_call_bonded">Klasik eşleşme: eşleşti</string>
+    <string name="watch_call_not_bonded">Klasik eşleşme: eşleşmedi</string>
+    <string name="watch_call_write_working">Saat ayarı yazılıyor…</string>
+    <string name="watch_call_write_failed">Saat ayarı doğrulamadı. Saat uyanık ve yakınken tekrar deneyin.</string>
+    <string name="watch_call_audio_note">Yanıtlama ve arama sesi telefonun Bluetooth HFP bağlantısını kullanır; OpenSolar arama uyarısını gönderir ve aramayı sonlandırabilir.</string>
 </resources>

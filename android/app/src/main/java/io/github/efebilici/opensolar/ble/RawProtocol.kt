@@ -336,6 +336,14 @@ object RawProtocol {
     fun featureSwitches(): ByteArray =
         frame(byteArrayOf(0x90.toByte(), 0x70), byteArrayOf(0))
 
+    /** Official BT-call switch used before classic pairing. */
+    fun btSwitch(enabled: Boolean): ByteArray =
+        frame(byteArrayOf(0x91.toByte(), 0x71), byteArrayOf(1, if (enabled) 1 else 0))
+
+    /** Read the watch's BT/HFP connection state (read-only). */
+    fun btConnectionState(): ByteArray =
+        frame(byteArrayOf(0x19, 0x70), byteArrayOf(2))
+
     /** Restore the full 32-byte social bitmap. Only call with explicit approval. */
     fun setSocialSwitches(bitmap: ByteArray): ByteArray {
         require(bitmap.size == 32) { "social bitmap must be 32 bytes" }

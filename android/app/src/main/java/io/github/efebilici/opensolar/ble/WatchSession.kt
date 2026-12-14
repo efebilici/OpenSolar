@@ -154,6 +154,8 @@ class WatchSession(context: Context) {
     private var rxBuffer = ByteArray(0)
     @Volatile
     private var pendingMessageAck: CompletableDeferred<Boolean>? = null
+    @Volatile
+    private var pendingAckCommand = 0x79
     private val messageMutex = Mutex()
 
     private var pollTick = 0
@@ -495,19 +497,30 @@ class WatchSession(context: Context) {
      * must not retry blindly; a late ack can still mean the message arrived.
      */
     suspend fun sendMessage(frame: ByteArray): Boolean = messageMutex.withLock {
+        sendChunkedWithAck(frame, 0x79)
+    }
+
+    /** Send a command that uses a non-0x79 acknowledgement (e.g. BT switch). */
+    suspend fun sendCommandWithAck(frame: ByteArray, ackCommand: Int): Boolean =
+        messageMutex.withLock {
+            sendChunkedWithAck(frame, ackCommand)
+        }
+
+    private suspend fun sendChunkedWithAck(frame: ByteArray, ackCommand: Int): Boolean =
         withContext(Dispatchers.Main.immediate) {
             if (!ready) return@withContext false
             val ack = CompletableDeferred<Boolean>()
             pendingMessageAck = ack
+            pendingAckCommand = ackCommand
             try {
-                log("send message len=${frame.size}")
+                log("send frame len=${frame.size} ack=${"%02X".format(ackCommand)}")
                 enqueueChunks(frame)
                 withTimeoutOrNull(MESSAGE_ACK_TIMEOUT_MS) { ack.await() } ?: false
             } finally {
                 pendingMessageAck = null
+                pendingAckCommand = 0x79
             }
         }
-    }
 
     /** Send a whole read-only query frame (no 0x79 ack expected). */
     suspend fun sendQuery(frame: ByteArray): Boolean = withContext(Dispatchers.Main.immediate) {
@@ -820,12 +833,12 @@ class WatchSession(context: Context) {
         val payload = frame.copyOfRange(5, payloadEnd)
         val values = payload.map { it.toInt() and 0xFF }
 
-        if (
-            cmd0 == 0x01 && cmd1 == 0x81 && payload.size >= 2 &&
-            (payload[0].toInt() and 0xFF) == 0x79
-        ) {
-            pendingMessageAck?.complete((payload[1].toInt() and 0xFF) == 0)
-            return
+        if (cmd0 == 0x01 && cmd1 == 0x81 && payload.size >= 2) {
+            val ackCommand = payload[0].toInt() and 0xFF
+            if (ackCommand == pendingAckCommand) {
+                pendingMessageAck?.complete((payload[1].toInt() and 0xFF) == 0)
+                return
+            }
         }
 
         RawProtocol.musicOperation(frame)?.let { operation ->

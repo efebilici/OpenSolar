@@ -89,6 +89,7 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val exportState by vm.export.collectAsStateWithLifecycle()
     val companionSettings by vm.companionSettings.collectAsStateWithLifecycle()
     val companionState by vm.companionState.collectAsStateWithLifecycle()
+    val callSetup by vm.callSetup.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -126,6 +127,8 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showLogs by rememberSaveable { mutableStateOf(false) }
     var showAppPicker by rememberSaveable { mutableStateOf(false) }
+    var showCallSetupConfirm by rememberSaveable { mutableStateOf(false) }
+    var callSetupEnable by rememberSaveable { mutableStateOf(true) }
 
     val currentLanguage = vm.currentLanguageTag()
     val selectedLanguage = LanguageOptions.firstOrNull { option ->
@@ -422,6 +425,97 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                         },
                     )
                 }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.watch_call_mode_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(
+                            if (companionSettings.watchCallMode) {
+                                R.string.watch_call_mode_on
+                            } else {
+                                R.string.watch_call_mode_off
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (companionSettings.watchCallMode) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                if (companionSettings.watchCallMode) {
+                    Text(
+                        text = stringResource(R.string.watch_call_pair_hint),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (companionState.watchBonded) {
+                                R.string.watch_call_bonded
+                            } else {
+                                R.string.watch_call_not_bonded
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = vm::openBluetoothSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.watch_call_open_settings))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            callSetupEnable = false
+                            showCallSetupConfirm = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.watch_call_disable_button))
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            callSetupEnable = true
+                            showCallSetupConfirm = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.watch_call_setup_button))
+                    }
+                }
+                if (callSetup.working) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.watch_call_write_working),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (callSetup.lastResult == false) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.watch_call_write_failed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.calls_reject_note),
@@ -495,6 +589,12 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 ) {
                     Text(stringResource(R.string.test_call))
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.test_call_note),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
@@ -752,6 +852,57 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             allowed = companionSettings.allowedPackages,
             onToggle = vm::setAppAllowed,
             onDismiss = { showAppPicker = false },
+        )
+    }
+
+    if (showCallSetupConfirm) {
+        AlertDialog(
+            onDismissRequest = { showCallSetupConfirm = false },
+            title = {
+                Text(
+                    stringResource(
+                        if (callSetupEnable) {
+                            R.string.watch_call_setup_title
+                        } else {
+                            R.string.watch_call_disable_title
+                        },
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        if (callSetupEnable) {
+                            R.string.watch_call_setup_body
+                        } else {
+                            R.string.watch_call_disable_body
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCallSetupConfirm = false
+                        vm.setWatchCallMode(callSetupEnable)
+                    },
+                ) {
+                    Text(
+                        stringResource(
+                            if (callSetupEnable) {
+                                R.string.watch_call_setup_confirm
+                            } else {
+                                R.string.watch_call_disable_confirm
+                            },
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCallSetupConfirm = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
         )
     }
 }
