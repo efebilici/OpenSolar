@@ -33,6 +33,11 @@ Huawo SDK, used to plan OpenSolar v2.1 companion features:
 | `watchface-import-huawo.md` | Huawo watchface write frames, OTA picture transfer, failure behavior |
 | `watchface-import-sifli.md` | Sifli push protocol/package format; LS20/LS23 only, not LS18 |
 | `watchface-import-risk.md` | read-only preflight, rollback evidence and NO-GO decision |
+| `sports-protocol.md` | recorded-workout history frames, V1/V2/legacy paths, counts and multi-frame rules |
+| `sports-models.md` | workout models, LEB128 key maps, units, `WorkoutType` enum |
+| `sports-app-flow.md` | Haylou Fun workout sync, Room storage, list/detail UI |
+| `sports-ls18.md` | LS18 routing, exact frames, read-only test plan, Room/UI proposal |
+| `sports-synthesis.md` | feasibility verdict, protocol matrix and v2.2 implementation plan |
 
 ## Report template
 
