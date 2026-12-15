@@ -359,8 +359,15 @@ Real-device test status on the LS18:
       IndoorWalking session; 25 in-session timestamps and 7 orphan timestamps
       from an older workout. The user confirmed the decoded session matches
       the watch / Haylou Fun display.
-- [ ] On-device verification of v2.2 workout sync, Sports UI and the
-      Room database `1 → 2` migration.
+- [x] On-device verification of v2.2 workout sync, Sports UI and the Room
+      database `1 → 2` migration (installed over `2.1.0-dev`): existing 200
+      sport, 603 heart-rate, 175 stress and 63 SpO2 rows were preserved; the
+      captured session synced as 1 workout and 25 merged in-session points
+      (7 orphan timestamps filtered); the Sports list/detail rendered correctly
+      and a manual re-sync kept 1 workout / 25 points while updating the
+      cursor. The initial query saw 4 point frames; the 1-day-overlap re-sync
+      saw 3 frames (50 raw points → 25 merged) because the older orphan points
+      fell outside the range.
 - [ ] Workout edge cases: other sport types, `detailsNum == 0`, pause/suspend
       markers, watch storage retention and large frame counts.
 

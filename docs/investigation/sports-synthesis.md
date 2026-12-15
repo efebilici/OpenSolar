@@ -230,9 +230,9 @@ frames only; stop on unexpected opcode/timeout/frame count.
   whether a workout can span multiple frames (parser already supports multiple
   key-16 records per frame).
 
-## 9. v2.2 implementation status (2026-12-15, local)
+## 9. v2.2 implementation status (2026-12-15, verified on device)
 
-Implemented locally, pending on-device verification:
+Implemented and verified on the LS18 + test phone:
 
 - Room DB v2 with explicit `Migration(1, 2)` and `workouts`/`workout_points`
   entities plus DAO flows.
@@ -249,6 +249,14 @@ Implemented locally, pending on-device verification:
 - Unit tests cover workout window planning, point merge/attachment, type
   mapping, entity mapping, chart sample filtering, and export schema v2.
 
-Still to verify on the phone/watch: the DB `1 → 2` migration over an existing
-install, real sync/UI with the captured session, other sport types,
-`detailsNum == 0`, pause markers, and large frame counts.
+On-device result (debug APK installed over `2.1.0-dev`): Room migrated
+`user_version` 1 → 2 with existing rows preserved (200 sport, 603 heart-rate,
+175 stress, 63 SpO2); auto-sync stored 1 workout and 25 merged in-session points
+from 4 point frames (32 merged timestamps; 7 orphans filtered). The Sports tab
+showed totals 1 workout / 4:19 / 72 m / 25 kcal and the detail screen rendered
+HR (24 samples), pace (6 samples), and extra metrics; manual re-sync used
+3 point frames (50 raw points → 25 merged) and kept 1 workout / 25 points while
+advancing the cursor.
+
+Still to verify on the phone/watch: other sport types, `detailsNum == 0`,
+pause markers, and large frame counts.
