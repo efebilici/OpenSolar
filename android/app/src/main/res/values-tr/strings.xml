@@ -185,6 +185,8 @@
     <string name="protocol_tests_title">Protokol testleri</string>
     <string name="protocol_tests_body">Bu işlemler saate çerçeve gönderir. Yalnızca kurulum ve doğrulama için kullanın; saat ayarları yazılmaz.</string>
     <string name="test_read_settings">Saat ayarlarını oku</string>
+    <string name="test_read_workouts">Antrenman oturumlarını oku</string>
+    <string name="test_read_workouts_note">Salt okunur: sayım, oturum ve puanları okur. Saate hiçbir şey yazılmaz.</string>
     <string name="test_notification">Test bildirimi</string>
     <string name="test_call">BLE arama çerçevesini test et</string>
     <string name="test_call_note">Saatin arama ekranı, Bluetooth HFP üzerinden gelen gerçek bir telefon aramasıyla açılır. Bu düğme yalnızca BLE uyarı çerçevesini test eder.</string>

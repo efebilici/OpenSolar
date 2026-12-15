@@ -575,6 +575,20 @@ fun DeviceScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
+                    onClick = vm::readWorkoutHistory,
+                    enabled = connected,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.test_read_workouts))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.test_read_workouts_note),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
                     onClick = vm::sendTestNotification,
                     enabled = connected,
                     modifier = Modifier.fillMaxWidth(),

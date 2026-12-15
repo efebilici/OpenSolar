@@ -22,6 +22,12 @@ object WorkoutProtocol {
         val pointFrames: Int,
     )
 
+    data class WorkoutHistory(
+        val count: WorkoutCount,
+        val sessions: List<WorkoutRecord>,
+        val points: List<WorkoutPointRecord>,
+    )
+
     data class WorkoutRecord(
         val startTimeMillis: Long,
         val endTimeMillis: Long = 0L,
@@ -255,6 +261,53 @@ object WorkoutProtocol {
 
     fun parsePoints(frames: List<ByteArray>): List<WorkoutPointRecord> =
         frames.flatMap { parsePointPayload(it) }.sortedBy { it.timeMillis }
+
+    /**
+     * The watch can send HR and pace samples as separate points at the same
+     * timestamp (in different frames). Merge them into one record per time.
+     */
+    fun mergePointsByTime(points: List<WorkoutPointRecord>): List<WorkoutPointRecord> {
+        if (points.isEmpty()) return emptyList()
+        val byTime = LinkedHashMap<Long, WorkoutPointRecord>()
+        for (point in points) {
+            val existing = byTime[point.timeMillis]
+            byTime[point.timeMillis] = if (existing == null) point else mergePoint(existing, point)
+        }
+        return byTime.values.sortedBy { it.timeMillis }
+    }
+
+    private fun mergePoint(a: WorkoutPointRecord, b: WorkoutPointRecord) = WorkoutPointRecord(
+        timeMillis = a.timeMillis,
+        steps = chooseLong(a.steps, b.steps),
+        calories = chooseLong(a.calories, b.calories),
+        distance = chooseLong(a.distance, b.distance),
+        duration = chooseLong(a.duration, b.duration),
+        bpm = chooseInt(a.bpm, b.bpm),
+        pace = chooseInt(a.pace, b.pace),
+        speed = chooseInt(a.speed, b.speed),
+        actionPosture = chooseInt(a.actionPosture, b.actionPosture),
+        currentSwolf = chooseInt(a.currentSwolf, b.currentSwolf),
+        actionCount = chooseInt(a.actionCount, b.actionCount),
+        currentDuration = chooseInt(a.currentDuration, b.currentDuration),
+        avgActionRate = chooseInt(a.avgActionRate, b.avgActionRate),
+        maxActionRate = chooseInt(a.maxActionRate, b.maxActionRate),
+        currentAvgPace = chooseInt(a.currentAvgPace, b.currentAvgPace),
+        consecutiveActionCount = chooseInt(a.consecutiveActionCount, b.consecutiveActionCount),
+    )
+
+    private fun chooseLong(a: Long, b: Long): Long = when {
+        a != -255L && a != 0L -> a
+        b != -255L && b != 0L -> b
+        a != -255L -> a
+        else -> b
+    }
+
+    private fun chooseInt(a: Int, b: Int): Int = when {
+        a > 0 -> a
+        b > 0 -> b
+        a != -255 -> a
+        else -> b
+    }
 
     private fun frame(payload: ByteArray): ByteArray =
         RawProtocol.frame(byteArrayOf(OP.toByte(), REQUEST_DIR.toByte()), payload)

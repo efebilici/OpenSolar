@@ -562,6 +562,12 @@ class WatchSession(context: Context) {
         }
     }
 
+    /** True while a history sync or workout capture owns the 0xBE response channel. */
+    fun isHistoryQueryActive(): Boolean = historyChannel != null || syncing
+
+    /** Append a line to the in-memory debug log. */
+    fun logMessage(message: String) = log(message)
+
     /**
      * Query one LS history dataset. The watch replies with one count frame
      * followed by `count` data frames. Must be called with [setSyncing] active.
@@ -597,6 +603,97 @@ class WatchSession(context: Context) {
             val payload = withTimeoutOrNull(remaining) { channel.receive() } ?: return null
             RawProtocol.parseCount(payload, type)?.let { return it }
         }
+    }
+
+    /**
+     * Read-only recorded-workout capture: count -> sessions -> points.
+     * Must be called with [setSyncing] active and no other history query running.
+     */
+    suspend fun queryWorkoutHistory(
+        startMillis: Long,
+        endMillis: Long,
+    ): WorkoutProtocol.WorkoutHistory? = withContext(Dispatchers.Main.immediate) {
+        check(ready) { "Watch is not connected" }
+        check(historyChannel == null) { "Another history query is active" }
+        val channel = Channel<ByteArray>(Channel.UNLIMITED)
+        historyChannel = channel
+        try {
+            sendRaw(WorkoutProtocol.countRequest(startMillis, endMillis))
+            val count = awaitWorkoutCount(channel) ?: run {
+                log("workout count timeout")
+                return@withContext null
+            }
+            log("workout count sessions=${count.sessionFrames} points=${count.pointFrames}")
+            if (count.sessionFrames <= 0) {
+                return@withContext WorkoutProtocol.WorkoutHistory(count, emptyList(), emptyList())
+            }
+
+            val sessionFrames = count.sessionFrames.coerceAtMost(MAX_WORKOUT_FRAMES)
+            if (count.sessionFrames > MAX_WORKOUT_FRAMES) {
+                log("workout session frames capped at $MAX_WORKOUT_FRAMES")
+            }
+            sendRaw(WorkoutProtocol.sessionsRequest(startMillis, endMillis))
+            val sessionPayloads = collectWorkoutFrames(channel, sessionFrames)
+            val sessions = WorkoutProtocol.parseSessions(sessionPayloads)
+            log("workout sessions=${sessions.size} frames=${sessionPayloads.size}/${count.sessionFrames}")
+            sessions.take(3).forEach { s ->
+                log(
+                    "workout start=${s.startTimeMillis} end=${s.endTimeMillis} type=${s.typeCode} " +
+                        "dur=${s.durationSeconds} dist=${s.distanceMeters} cal=${s.caloriesMilliKcal} " +
+                        "steps=${s.steps} bpm=${s.avgBpm} max=${s.maxBpm} min=${s.minBpm} " +
+                        "pace=${s.paceRaw} speed=${s.speedRaw} cadence=${s.cadence} " +
+                        "vo2=${s.vo2maxRaw} te=${s.aerobicTrainingEffect}/${s.anaerobicTrainingEffect}",
+                )
+            }
+            if (sessionPayloads.size < sessionFrames) {
+                log("workout sessions incomplete; skipping points")
+                return@withContext WorkoutProtocol.WorkoutHistory(count, sessions, emptyList())
+            }
+            if (count.pointFrames <= 0) {
+                return@withContext WorkoutProtocol.WorkoutHistory(count, sessions, emptyList())
+            }
+
+            val pointFrames = count.pointFrames.coerceAtMost(MAX_WORKOUT_FRAMES)
+            if (count.pointFrames > MAX_WORKOUT_FRAMES) {
+                log("workout point frames capped at $MAX_WORKOUT_FRAMES")
+            }
+            sendRaw(WorkoutProtocol.pointsRequest(startMillis, endMillis))
+            val pointPayloads = collectWorkoutFrames(channel, pointFrames)
+            val points = WorkoutProtocol.parsePoints(pointPayloads)
+            log("workout points=${points.size} frames=${pointPayloads.size}/${count.pointFrames}")
+            points.take(5).forEach { p ->
+                log(
+                    "workout point t=${p.timeMillis} bpm=${p.bpm} pace=${p.pace} speed=${p.speed} " +
+                        "step=${p.steps} cal=${p.calories} dist=${p.distance} dur=${p.duration}",
+                )
+            }
+            WorkoutProtocol.WorkoutHistory(count, sessions, points)
+        } finally {
+            historyChannel = null
+        }
+    }
+
+    private suspend fun awaitWorkoutCount(channel: Channel<ByteArray>): WorkoutProtocol.WorkoutCount? {
+        val deadline = System.currentTimeMillis() + WORKOUT_COUNT_TIMEOUT_MS
+        while (true) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) return null
+            val payload = withTimeoutOrNull(remaining) { channel.receive() } ?: return null
+            WorkoutProtocol.parseCount(payload)?.let { return it }
+        }
+    }
+
+    private suspend fun collectWorkoutFrames(
+        channel: Channel<ByteArray>,
+        count: Int,
+    ): List<ByteArray> {
+        val frames = ArrayList<ByteArray>(count)
+        repeat(count) {
+            val payload = withTimeoutOrNull(WORKOUT_FRAME_TIMEOUT_MS) { channel.receive() }
+                ?: return frames
+            frames.add(payload)
+        }
+        return frames
     }
 
     @SuppressLint("MissingPermission")
@@ -981,6 +1078,9 @@ class WatchSession(context: Context) {
         private const val HISTORY_COUNT_TIMEOUT_MS = 2_000L
         private const val HISTORY_FRAME_TIMEOUT_MS = 3_000L
         private const val MAX_HISTORY_FRAMES = 32
+        private const val MAX_WORKOUT_FRAMES = 32
+        private const val WORKOUT_COUNT_TIMEOUT_MS = 5_000L
+        private const val WORKOUT_FRAME_TIMEOUT_MS = 5_000L
         private const val MAX_LOG_LINES = 400
         private const val MAX_RECONNECT_ATTEMPTS = 5
         private const val MESSAGE_CHUNK_SIZE = 20

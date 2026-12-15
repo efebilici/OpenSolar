@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 
 data class LauncherApp(val packageName: String, val label: String)
@@ -230,6 +231,44 @@ class CompanionController(
         }
     }
 
+    /**
+     * Read-only recorded-workout capture (count -> sessions -> points).
+     * Tries the last 7 days first, then 30 days when no sessions are found.
+     */
+    fun readWorkoutHistory() {
+        if (session.status.value.state != WatchSession.State.READY) {
+            session.logMessage("workout read: watch not connected")
+            return
+        }
+        if (session.isHistoryQueryActive()) {
+            session.logMessage("workout read: another history query is active; try again")
+            return
+        }
+        scope.launch {
+            try {
+                withContext(Dispatchers.Main.immediate) { session.setSyncing(true) }
+                val now = System.currentTimeMillis()
+                var result = session.queryWorkoutHistory(now - WEEK_MS, now)
+                if (result != null && result.count.sessionFrames == 0) {
+                    session.logMessage("workout read: no sessions in 7 days; trying 30 days")
+                    result = session.queryWorkoutHistory(now - MONTH_MS, now)
+                }
+                if (result == null) {
+                    session.logMessage("workout read: count failed or timed out")
+                } else {
+                    session.logMessage(
+                        "workout read done: sessions=${result.sessions.size} " +
+                            "points=${result.points.size}",
+                    )
+                }
+            } catch (exception: Exception) {
+                session.logMessage("workout read failed: ${exception.message}")
+            } finally {
+                withContext(Dispatchers.Main.immediate) { session.setSyncing(false) }
+            }
+        }
+    }
+
     fun sendTestNotification() {
         val frame = RawProtocol.notification(
             RawProtocol.WatchMessage(
@@ -277,4 +316,9 @@ class CompanionController(
 
     private fun nextTestId(): Int =
         testMessageId.updateAndGet { current -> if (current >= 0xFFFE) 1 else current + 1 }
+
+    private companion object {
+        const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+        const val MONTH_MS = 30L * 24 * 60 * 60 * 1000
+    }
 }

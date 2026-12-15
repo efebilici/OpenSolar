@@ -1,8 +1,9 @@
 # Sports / recorded workouts — synthesis and v2.2 plan
 
 Date: 2026-12-15
-Status: static analysis complete; **no watch/phone/BLE commands run**; read-only
-on-watch verification pending.
+Status: static analysis complete **and first read-only LS18 capture verified**
+(count 1 session frame / 4 point frames; one indoor-walk session). Edge cases
+(storage/retention, long ranges, pause markers) still pending.
 
 Sources: `sports-protocol.md`, `sports-models.md`, `sports-app-flow.md`,
 `sports-ls18.md` (all in this folder) and the verified daily-activity protocol
@@ -27,9 +28,9 @@ dataset from the daily activity buckets already stored in `sport_records`.
 - GPS keys/streams exist in the generic SDK but are absent on the LS18
   (user-confirmed); routes/maps/GPX and live workout control are out of scope.
 
-The only unverified part is the watch's actual response to categories 07/08.
-The vendor path strongly implies it works; the read-only test plan in section 7
-is the gate before UI work.
+The first read-only capture (2026-12-15) confirmed the watch answers categories
+07/08 with the expected count/session/point shapes; see section 7.1. Storage
+retention, long-range limits and pause markers remain untested.
 
 ## 2. Protocol matrix (static, bytecode-derived)
 
@@ -135,15 +136,19 @@ scaling; suspend markers; whether one workout can span frames.
    - Incremental sync from the newest stored workout start with overlap; dedupe
      by workout start time; cap expected frames (e.g. 32) and stop cleanly on
      timeout/malformed data; never retry blindly.
-   - Count → sessions → points; skip points when `detailsNum == 0`; attach by
-     time window; transactionally upsert sessions and their points.
+   - Count → sessions → points; skip points when `detailsNum == 0`; merge the
+     watch's split HR/pace points by timestamp (`mergePointsByTime`); attach to
+     sessions by `startTime <= point.time <= endTime`; ignore orphan points
+     outside every session; transactionally upsert sessions and their points.
 3. **Storage** (DB v2 with explicit `Migration(1, 2)`, keep `sport_records`):
    - `workouts`: start/end ms, type code, duration, distance, calories, steps,
      avg/min/max bpm, pace/speed raw, cadence, elevation, training/recovery
      fields, syncedAt; primary key `startTimeMillis`.
-   - `workout_points`: workout start time, seq, time ms, bpm, pace, speed,
-     steps, calories, distance, duration, action fields; indexed by workout; no
-     GPS table.
+   - `workout_points`: workout start time, time ms (one merged row per
+     timestamp: primary key `(workoutStartTimeMillis, timeMillis)`), bpm, pace,
+     speed, steps, calories, distance, duration, action fields; indexed by
+     workout; no GPS table. Treat `bpm <= 0`, `pace <= 0`, `speed <= 0` as
+     missing samples in charts; prefer the session summary avg/min/max BPM.
 4. **UI**:
    - Add a **Sports** tab (4th bottom-nav item) with date-grouped workout list,
      sport-type filter, and totals (distance, time, count, calories).
@@ -181,13 +186,45 @@ frames only; stop on unexpected opcode/timeout/frame count.
    sizes, and any suspend markers. Rollback: none needed (read-only); resume
    normal polling and verify Haylou Fun still syncs/calls work.
 
+## 7.1 LS18 capture — 2026-12-15 (read-only)
+
+- Count response: `6F BE 80 08 00 07 02 01 00 08 02 04 00 8F` →
+  `sessionFrames=1`, `pointFrames=4`; TLV values were 2 bytes wide.
+- Session: start `1,797,291,648,000` ms, end `1,797,291,909,000` ms;
+  type `13`; steps `58`; calories `25000` (25.0 kcal); distance `72` m;
+  duration `259` s; avg BPM `99`; cadence `13`; pace `3597`; speed `100`;
+  warmup `16`; resting `8`; max BPM `114`; min BPM `68`. No elevation or
+  training-effect keys were present.
+- Units confirmed/inferred from the capture:
+  - calories raw / 1000 = kcal; distance metres; duration seconds;
+  - speed raw / 100 = km/h (100 → 1.00 km/h; `72 m / 259 s` matches);
+  - pace raw = seconds/km (3597 s/km matches 1.00 km/h);
+  - cadence = steps/min (13 × 259/60 ≈ 56 steps vs 58 reported);
+  - type key 18 appears to carry canonical `WorkoutType` ids
+    (`13` = IndoorWalking); confirm against the watch/Haylou Fun UI.
+- Points: 4 frames / 64 raw points. The watch sends **HR (key 7) and pace
+  (key 8) as separate points at identical timestamps**; merging by timestamp
+  gives 32 points. 50 raw points (25 merged timestamps) fall inside the
+  session; 14 raw points (7 merged timestamps) are **orphan points from an
+  older workout ~2.5 days earlier** and must be ignored by time-window
+  attachment. In-session samples are about 10 s apart.
+- `bpm=0` and `pace=0` occur as no-sample values; filter them from charts and
+  use the session summary's avg/min/max BPM. No GPS keys (`36–41`, `84`) and no
+  `-1`/`-2` suspension markers appeared in this capture.
+- The protocol layer (`WorkoutProtocol.kt`) now includes the captured frames as
+  a regression fixture and `mergePointsByTime`; 68 tests pass.
+
 ## 8. Open questions
 
-- Does the LS18 answer `0xBE` categories 07/08, and with which count TLV widths
-  and response dir byte?
-- Does key 18 carry canonical `WorkoutType` ids or `LSUtils` LS codes?
-- Raw units for pace/speed/cadence/elevation and `actualDuration*`.
-- How are pauses/suspended sections encoded on LS V1 points, if at all?
-- Watch storage/retention/max frames per range; max safe window.
-- Whether a workout can span multiple frames (parser supports multiple key-16
-  records per frame).
+- Confirm key 18 canonical enum mapping against the watch UI for other workout
+  types (only type 13 was captured).
+- Raw units for elevation, `actualDuration*`, strike and training-effect fields
+  (none were nonzero in this capture).
+- How pauses/suspended sections are encoded on LS V1 points, if at all.
+- Watch storage/retention/max frames per range; max safe window; whether
+  `detailsNum == 0` can occur with sessions.
+- Why the watch returned 7 orphan points from an older workout not present in the
+  session summary; keep ignoring them by time window and log the count.
+- Whether speed/steps/distance can also arrive as separate point frames, and
+  whether a workout can span multiple frames (parser already supports multiple
+  key-16 records per frame).

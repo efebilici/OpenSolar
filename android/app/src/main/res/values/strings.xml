@@ -185,6 +185,8 @@
     <string name="protocol_tests_title">Protocol tests</string>
     <string name="protocol_tests_body">These actions send frames to the watch. Use them only for setup and verification; no watch settings are written.</string>
     <string name="test_read_settings">Read watch settings</string>
+    <string name="test_read_workouts">Read workout sessions</string>
+    <string name="test_read_workouts_note">Read-only: counts, sessions and points. Nothing is written to the watch.</string>
     <string name="test_notification">Test notification</string>
     <string name="test_call">Test BLE call frame</string>
     <string name="test_call_note">The watch\'s call screen comes from a real phone call over Bluetooth HFP. This button only tests the BLE alert frame.</string>

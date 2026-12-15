@@ -285,6 +285,8 @@ class MainViewModel(
 
     fun readWatchSettings() = companion.readWatchSettings()
 
+    fun readWorkoutHistory() = companion.readWorkoutHistory()
+
     fun sendTestNotification() = companion.sendTestNotification()
 
     fun sendTestCall() = companion.sendTestCall()

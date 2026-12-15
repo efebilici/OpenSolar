@@ -314,4 +314,87 @@ class WorkoutProtocolTest {
         assertTrue(WorkoutProtocol.parsePointPayload(byteArrayOf(0x80.toByte())).isEmpty())
         assertTrue(WorkoutProtocol.parseSessionPayload(byteArrayOf(0x80.toByte())).isEmpty())
     }
+
+    @Test
+    fun capturedLs18WorkoutParsesAndMergesByTime() {
+        assertEquals(
+            WorkoutProtocol.WorkoutCount(sessionFrames = 1, pointFrames = 4),
+            WorkoutProtocol.parseCount(hex("07 02 01 00 08 02 04 00")),
+        )
+
+        val sessionPayload = hex(
+            "00 80 FD 81 D9 06 10 80 FD 81 D9 06 11 85 FF 81 D9 06 12 0D 13 3A " +
+                "14 A8 C3 01 15 48 16 83 02 17 63 18 0D 19 8D 1C 1A 64 1B 10 " +
+                "1C 00 1D 00 1E 00 1F 00 20 08 21 72 22 44",
+        )
+        val sessions = WorkoutProtocol.parseSessionPayload(sessionPayload)
+        assertEquals(1, sessions.size)
+        val s = sessions[0]
+        assertEquals(1_797_291_648_000L, s.startTimeMillis)
+        assertEquals(1_797_291_909_000L, s.endTimeMillis)
+        assertEquals(13, s.typeCode)
+        assertEquals(58L, s.steps)
+        assertEquals(25_000L, s.caloriesMilliKcal)
+        assertEquals(72L, s.distanceMeters)
+        assertEquals(259L, s.durationSeconds)
+        assertEquals(99, s.avgBpm)
+        assertEquals(13, s.cadence)
+        assertEquals(3597L, s.paceRaw)
+        assertEquals(100L, s.speedRaw)
+        assertEquals(16L, s.warmupDuration)
+        assertEquals(8L, s.restingDuration)
+        assertEquals(114, s.maxBpm)
+        assertEquals(68, s.minBpm)
+
+        val pointPayloads = listOf(
+            hex(
+                "00 80 E8 F4 D8 06 07 00 01 0A 07 5B 01 14 07 61 01 25 07 00 " +
+                    "01 2F 07 5F 01 39 07 60 01 43 07 5C 01 8A 95 0D 07 00 01 94 95 0D " +
+                    "07 44 01 9E 95 0D 07 4D 01 A8 95 0D 07 4D 01 B2 95 0D 07 53 " +
+                    "01 BC 95 0D 07 62 01 C6 95 0D 07 64 01 D0 95 0D 07 66 01 DA 95 0D " +
+                    "07 69 01 E4 95 0D 07 72 01 EE 95 0D 07 72 01 F8 95 0D 07 6F " +
+                    "01 82 96 0D 07 6C",
+            ),
+            hex(
+                "00 8C FE 81 D9 06 07 67 01 0A 07 61 01 14 07 59 01 1E 07 68 " +
+                    "01 28 07 65 01 32 07 69 01 3C 07 69 01 46 07 6A 01 50 07 6F " +
+                    "01 5A 07 67 01 64 07 67 01 6E 07 60 02 8C 96 0D 08 00 02 82 96 0D " +
+                    "08 00 02 F8 95 0D 08 00 02 E7 95 0D 08 E3 03 02 DD 95 0D 08 E3 03 " +
+                    "02 D3 95 0D 08 B7 06 02 C9 95 0D 08 9C 08 02 82 01 08 DF 03",
+            ),
+            hex(
+                "00 94 FD 81 D9 06 08 F3 04 01 0A 08 F3 04 01 14 08 B5 05 01 1E " +
+                    "08 89 04 01 28 08 89 04 01 32 08 00 01 3C 08 00 01 46 08 00 01 50 " +
+                    "08 00 01 5A 08 00 01 64 08 00 01 6E 08 00 01 78 08 00 01 82 01 " +
+                    "08 00 01 8C 01 08 00 01 96 01 08 00 01 A0 01 08 00 01 AA 01 " +
+                    "08 00 01 B4 01 08 00 01 BE 01 08 00",
+            ),
+            hex("00 DC FE 81 D9 06 08 00 01 0A 08 00 01 14 08 00 01 1E 08 00"),
+        )
+
+        val raw = WorkoutProtocol.parsePoints(pointPayloads)
+        assertEquals(64, raw.size)
+        val merged = WorkoutProtocol.mergePointsByTime(raw)
+        assertEquals(32, merged.size)
+
+        val inSession = merged.filter {
+            it.timeMillis in s.startTimeMillis..s.endTimeMillis
+        }
+        assertEquals(25, inSession.size)
+        assertEquals(7, merged.size - inSession.size)
+
+        val first = inSession[0]
+        assertEquals(1_797_291_658_000L, first.timeMillis)
+        assertEquals(0, first.bpm)
+        assertEquals(479, first.pace)
+
+        val second = inSession[1]
+        assertEquals(1_797_291_668_000L, second.timeMillis)
+        assertEquals(68, second.bpm)
+        assertEquals(627, second.pace)
+
+        val peak = inSession.first { it.timeMillis == 1_797_291_748_000L }
+        assertEquals(114, peak.bpm)
+        assertEquals(0, peak.pace)
+    }
 }
