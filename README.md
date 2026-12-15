@@ -6,8 +6,9 @@ An open-source, local-first Android companion for the **Haylou Solar Pro
 OpenSolar connects directly to the watch over Bluetooth Low Energy, reads its
 health data, keeps it **on the phone**, and shows it in a modern Compose UI.
 The v2.1 development line adds an optional foreground companion for
-notifications, call alerts and music controls. There are no accounts, no cloud,
-no analytics, and the app has **no internet permission**.
+notifications, call alerts and music controls. The v2.2 line adds read-only
+recorded-workout history. There are no accounts, no cloud, no analytics, and
+the app has **no internet permission**.
 
 > Unofficial project. Not affiliated with or endorsed by Haylou.
 > Not a medical device.
@@ -28,6 +29,26 @@ included too.
 > The v2.1 companion features are in development (`2.1.0-dev`).
 
 ## Features
+
+### v2.2 recorded workouts (in development, read-only)
+
+- **Sports tab**: recorded workout sessions grouped by date, with a
+  sport-type filter, totals (count, time, distance, calories) and a friendly
+  empty state.
+- **Workout detail**: summary metrics plus heart-rate, pace and speed charts,
+  and extra metrics (min/max BPM, laps, warm-up/rest, elevation, training
+  effect, recovery, VO₂max, swim fields) when the watch reports them. There is
+  no GPS, map, route, GPX or live workout control.
+- **Read-only import**: 7-day initial workout sync and incremental sync around
+  the cursor; **Import 30 days** fetches up to 30 days in 7-day chunks. The
+  count → sessions → points flow merges split HR/pace points by timestamp,
+  attaches points by session time window, ignores orphan points, and stores
+  sessions without points when `detailsNum == 0`. No delete, start/stop or
+  suspend writes are ever sent to the watch.
+- **Storage**: Room DB v2 adds explicit migration `1 → 2` with `workouts` and
+  `workout_points` tables; no GPS points are stored.
+- **Export**: workouts and points are included in JSON and CSV/ZIP exports
+  (export schema v2).
 
 ### v2.1 companion features (in development)
 
@@ -110,8 +131,9 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
 - **State**: MVVM with `StateFlow`; manual dependency wiring through
   `AppContainer` (kept deliberately simple).
 - **Storage**: Room for samples (`sport_records`, `heart_rate_records`,
-  `sleep_records`, `stress_records`, `spo2_records`, `sync_state`) and
-  DataStore for the theme, language and companion settings.
+  `sleep_records`, `stress_records`, `spo2_records`, `workouts`,
+  `workout_points`, `sync_state`) and DataStore for the theme, language and
+  companion settings.
 - **Sleep**: `domain/SleepAggregator.kt` mirrors the official SDK's
   `Sleep.addUp` (sessions between `Enter`/`Exit`, interval durations by stage)
   and is unit-tested.
@@ -127,7 +149,14 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
 - **Sync**: the first sync plans 30 date-aligned 24-hour windows per dataset.
   Incremental syncs start at each dataset's cursor day and refresh today's
   records; per-dataset cursors mean a failed dataset does not block the others.
-  Live polling pauses while history is downloading.
+  Recorded workouts use a dedicated cursor and continuous 7-day chunks (7-day
+  initial window, 1-day overlap, 30-day cap); an incomplete workout query does
+  not advance its cursor. Live polling pauses while history is downloading.
+- **Workouts**: `WorkoutProtocol` builds the read-only `0xBE` count/sessions/
+  points frames and parses LEB128 payloads; `domain/WorkoutSync.kt` merges
+  split HR/pace points by timestamp and attaches them to sessions by time
+  window. The detail screen charts HR/pace/speed samples with `bpm=0`/`pace=0`
+  and sentinel values filtered out.
 - **Language**: Android resources + AppCompat per-app locales; date, time and
   number formatting follow the selected locale.
 - **Export**: JSON (complete document) or a ZIP of CSVs written through the
@@ -142,17 +171,19 @@ MainViewModel ── WatchRepository ── Room (health history + sync cursors)
 |---|---|
 | `android/app/src/main/java/.../MainActivity.kt` | Compose host, theme, ViewModel |
 | `.../MainViewModel.kt` | UI state, auto-sync trigger, trend flows, companion state |
-| `.../ble/WatchSession.kt` | BLE session, live metrics, history queries, message writes, watch events |
+| `.../ble/WatchSession.kt` | BLE session, live metrics, history/workout queries, message writes, watch events |
 | `.../ble/RawProtocol.kt` | `0x6006` frame codec, dataset/notification/call/music builders |
+| `.../ble/WorkoutProtocol.kt` | read-only workout count/sessions/points frames and LEB128 parsers |
 | `.../data/WatchRepository.kt` | sync engine, DB queries, settings |
-| `.../data/OpenSolarDatabase.kt`, `HealthDao.kt` | Room schema and DAO |
+| `.../data/OpenSolarDatabase.kt`, `HealthDao.kt`, `WorkoutEntities.kt` | Room schema (v2 migration), workout entities and DAO |
+| `.../domain/WorkoutSync.kt`, `WorkoutType.kt` | point merge/attachment and sport-type labels |
 | `.../companion/CompanionController.kt` | service start/stop, permissions, settings, protocol tests |
 | `.../companion/NotificationRelay.kt` | allowlist/OTP filtering and notification frames |
 | `.../companion/CallRelay.kt` | call-state alerts and watch reject → `endCall()` |
 | `.../companion/MusicRelay.kt` | media-session metadata and transport keys |
 | `.../service/WatchLinkService.kt` | foreground connected-device host and notification |
 | `.../service/SolarNotificationListener.kt` | system notification-listener bridge |
-| `.../ui/` | theme, reusable components, Today/Trends/Device screens |
+| `.../ui/` | theme, reusable components, Today/Sports/Trends/Device and detail screens |
 | `.../ble/Protocol.kt` | legacy Realtek codec kept for reference only |
 
 ## Protocol
@@ -178,6 +209,12 @@ Requests use `cmd1 = 0x70`; responses use `0x80`.
 Dataset types: `1` steps, `2` activity state, `3` sleep, `4` heart rate,
 `5` stress, `6` SpO2. History payloads are alternating LEB128 key/value pairs;
 key `3` is steps, `7` bpm, `10` stress, `11` SpO2 and `13` sleep state.
+
+Recorded workouts use the read-only `0xBE` categories `00` (dual-TLV count),
+`07` (sessions) and `08` (points); the exact frames and payload keys are in
+[`docs/investigation/sports-synthesis.md`](docs/investigation/sports-synthesis.md).
+Workout writes and live controls (`DelWorkouts`, `SetWorkoutAction`,
+`SetWorkoutRealtimeData`) are out of scope and never sent.
 
 Companion writes use the same envelope: notifications/calls are
 `6F 79 71 ...` (20-byte BLE chunks, `0x79` ack), music is `6F D0 80 ...`, and
@@ -211,10 +248,12 @@ scanning also requires location permission.
 2. If another app (Haylou Fun) is connected, disconnect it; the watch accepts
    only one BLE connection.
 3. Tap **Find my watch**, then tap **HAYLOU Solar Pro** in the list.
-4. The app connects, imports up to 30 days of history on the first sync, and
-   shows live data. Later connections sync incrementally.
+4. The app connects, imports up to 30 days of health history and the last
+   7 days of recorded workouts on the first sync, and shows live data. Later
+   connections sync incrementally.
 5. Use **Sync now** to refresh; use **Import 30 days** on the Device tab to
-   force a full re-import.
+   force a full re-import (workouts in 7-day chunks). Open **Sports** to browse
+   recorded sessions and their charts.
 
 ### Using the companion features
 
@@ -245,7 +284,7 @@ cd android
 .\gradlew.bat test
 ```
 
-Current result: **69 tests, 0 failures**:
+Current result: **82 tests, 0 failures**:
 
 - `RawProtocolTest` (22): golden request bytes, frame extraction from split
   notifications, battery/firmware decoding, step/sleep/heart-rate/stress/SpO2
@@ -255,6 +294,10 @@ Current result: **69 tests, 0 failures**:
   frames, count TLV parser, LEB128 summary/point parsers, delta timing,
   defaults/sentinels, GPS-marker handling and a real LS18 capture fixture
   (HR/pace merge and orphan-point handling).
+- `WorkoutSyncTest` (4): split HR/pace merge, session-window attachment,
+  orphan/zero-sample filtering, duration fallback, sentinel handling and
+  sport-type code mapping.
+- `WorkoutDataTest` (1): workout record/point entity mapping.
 - `NotificationFilterTest` (7): own/unknown packages, allowlist, empty and
   non-clearable notifications, ongoing/group/service flags, call/media/progress
   categories, the conservative OTP heuristic, and dedupe keys.
@@ -263,10 +306,13 @@ Current result: **69 tests, 0 failures**:
   fallback without markers, and empty input.
 - `ChartMathTest` (7): line/bar point positions, nearest-point hit testing,
   sleep interval hit testing and interval-centre fractions.
-- `SyncPlannerTest` (6): 30-day initial windows, cursor-day incremental
-  windows, 30-day capping, forced imports and future-clock clamping.
-- `ExportDataTest` (4): JSON metadata/records, CSV ZIP entries, CSV escaping
-  and empty exports.
+- `WorkoutChartsTest` (3): HR/pace/speed chart filtering of no-sample and
+  sentinel values, downsampling, and empty series.
+- `SyncPlannerTest` (11): 30-day initial windows, cursor-day incremental
+  windows, 30-day capping, forced imports, future-clock clamping, and workout
+  windows (7-day initial, 1-day overlap, 7-day chunks, 30-day cap).
+- `ExportDataTest` (4): JSON schema v2 metadata/records including workouts and
+  points, CSV ZIP entries, CSV escaping and empty exports.
 
 Real-device test status on the LS18:
 
@@ -309,11 +355,22 @@ Real-device test status on the LS18:
 - [ ] Music metadata and transport-key round trip.
 - [ ] Background survival, battery drain and MIUI kill matrix.
 - [ ] `v2.1.0` release.
+- [x] Read-only LS18 workout capture: 1 session frame, 4 point frames, one
+      IndoorWalking session; 25 in-session timestamps and 7 orphan timestamps
+      from an older workout. The user confirmed the decoded session matches
+      the watch / Haylou Fun display.
+- [ ] On-device verification of v2.2 workout sync, Sports UI and the
+      Room database `1 → 2` migration.
+- [ ] Workout edge cases: other sport types, `detailsNum == 0`, pause/suspend
+      markers, watch storage retention and large frame counts.
 
 ## Data export
 
 All local health data can be exported as a complete JSON document or a ZIP of
-CSVs. Files are written through the system file picker; the app uploads nothing.
+CSVs, including recorded workouts and their point series. Export schema v2
+adds the `workouts`/`workoutPoints` JSON arrays and `workouts.csv`/
+`workout_points.csv` entries. Files are written through the system file picker;
+the app uploads nothing.
 
 <p align="center"><img src="docs/screenshots/v2-export.png" width="320" alt="Export screen" /></p>
 

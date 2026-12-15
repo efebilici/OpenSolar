@@ -212,7 +212,8 @@ frames only; stop on unexpected opcode/timeout/frame count.
   use the session summary's avg/min/max BPM. No GPS keys (`36–41`, `84`) and no
   `-1`/`-2` suspension markers appeared in this capture.
 - The protocol layer (`WorkoutProtocol.kt`) now includes the captured frames as
-  a regression fixture and `mergePointsByTime`; 68 tests pass.
+  a regression fixture and `mergePointsByTime`; the current test count is in
+  the README.
 
 ## 8. Open questions
 
@@ -228,3 +229,26 @@ frames only; stop on unexpected opcode/timeout/frame count.
 - Whether speed/steps/distance can also arrive as separate point frames, and
   whether a workout can span multiple frames (parser already supports multiple
   key-16 records per frame).
+
+## 9. v2.2 implementation status (2026-12-15, local)
+
+Implemented locally, pending on-device verification:
+
+- Room DB v2 with explicit `Migration(1, 2)` and `workouts`/`workout_points`
+  entities plus DAO flows.
+- `WORKOUTS` sync phase/cursor: 7-day initial window, 1-day overlap incremental
+  sync, 30-day forced import split into contiguous 7-day chunks; incomplete
+  queries do not advance the cursor. Points are merged by timestamp, attached
+  by inclusive session window, filtered for orphan/zero-sample rows, and
+  replaced transactionally per session.
+- Sports bottom tab (`SportsScreen.kt`) with totals, type filter, date-grouped
+  cards, and workout detail (`WorkoutDetailScreen.kt`) with HR/pace/speed charts
+  and conditional extra metrics. No GPS/maps/GPX or live controls.
+- JSON/CSV exports at schema v2 include workouts and points; EN/TR strings,
+  localized labels and sport-type mapping are added.
+- Unit tests cover workout window planning, point merge/attachment, type
+  mapping, entity mapping, chart sample filtering, and export schema v2.
+
+Still to verify on the phone/watch: the DB `1 → 2` migration over an existing
+install, real sync/UI with the captured session, other sport types,
+`detailsNum == 0`, pause markers, and large frame counts.

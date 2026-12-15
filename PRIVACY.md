@@ -1,6 +1,6 @@
 # OpenSolar Privacy Policy
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 OpenSolar is an unofficial, open-source companion app for the Haylou Solar Pro
 (LS18) smartwatch. This document describes exactly what the app stores and what
@@ -30,6 +30,8 @@ it does **not** do.
 | Sleep stage samples | Sleep session aggregation |
 | Stress samples | Stress history and charts |
 | SpO2 samples | Blood-oxygen history and charts |
+| Recorded workout sessions (sport type, start/end times, duration, distance, calories, steps, heart rate, cadence, pace/speed, elevation and training metrics) | Sports history and workout detail |
+| Workout point samples (timestamp, heart rate, pace/speed, steps, calories, distance, duration and action metrics) | Workout charts and detail. No GPS or route points are stored |
 | Device name, address, firmware version | Device screen |
 | App settings: theme, language, companion toggles, allowed package names | Appearance and companion features |
 | Sync cursors and timestamps | Incremental history sync |
@@ -89,8 +91,12 @@ and music stop immediately; the BLE connection is unaffected.
 ## Watch communication
 
 - The app performs a clock sync and read-only queries for battery, heart rate,
-  steps, sleep, stress, SpO2, device info, user info, and the watch's social and
-  feature bitmaps.
+  steps, sleep, stress, SpO2, recorded workout history (count, sessions and
+  points; 7-day initial window and up to 30 days in 7-day chunks), device info,
+  user info, and the watch's social and feature bitmaps.
+- It never deletes workouts on the watch (no `DelWorkouts`) and never starts,
+  pauses, resumes or stops a live workout (no `SetWorkoutAction` or
+  `SetWorkoutRealtimeData`).
 - When you enable Notifications, the app sends message frames for allowlisted
   notifications. The watch does not send notification history back.
 - When you enable Calls, the app reads the phone's call state and sends
@@ -109,7 +115,8 @@ and music stop immediately; the BLE connection is unaffected.
 ## Exports
 
 Exports use Android's system file picker. OpenSolar writes the JSON or CSV/ZIP
-file only to the location you choose. It does not upload the file. Once a file
+file (including recorded workouts and point samples) only to the location you
+choose. It does not upload the file. Once a file
 is exported, it is outside the app's private storage and you are responsible
 for it.
 
@@ -122,8 +129,9 @@ metadata. Debug builds mirror the same lines to Android logcat.
 
 ## Deleting your data
 
-**Device → Privacy → Delete all local data** removes all synced health samples
-and sync cursors from the phone. The watch is not modified. Companion settings
+**Device → Privacy → Delete all local data** removes all synced health samples,
+recorded workouts, workout points and sync cursors from the phone. The watch is
+not modified. Companion settings
 and the saved device address remain until you uninstall the app or clear its
 storage; uninstalling removes the app's private storage as well.
 

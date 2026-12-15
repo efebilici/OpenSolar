@@ -26,6 +26,7 @@ object WorkoutProtocol {
         val count: WorkoutCount,
         val sessions: List<WorkoutRecord>,
         val points: List<WorkoutPointRecord>,
+        val complete: Boolean = true,
     )
 
     data class WorkoutRecord(

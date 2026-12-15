@@ -2,6 +2,7 @@ package io.github.efebilici.opensolar.data
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -25,6 +26,19 @@ interface HealthDao {
 
     @Upsert
     suspend fun upsertSyncState(state: SyncStateEntity)
+
+    @Upsert
+    suspend fun upsertWorkout(workout: WorkoutEntity)
+
+    @Upsert
+    suspend fun upsertWorkoutPoints(records: List<WorkoutPointEntity>)
+
+    @Transaction
+    suspend fun replaceWorkout(workout: WorkoutEntity, points: List<WorkoutPointEntity>) {
+        deleteWorkoutPoints(workout.startTimeMillis)
+        upsertWorkout(workout)
+        if (points.isNotEmpty()) upsertWorkoutPoints(points)
+    }
 
     @Query("SELECT * FROM sport_records WHERE timeSeconds >= :from ORDER BY timeSeconds")
     fun sportSince(from: Long): Flow<List<SportRecordEntity>>
@@ -50,6 +64,18 @@ interface HealthDao {
     @Query("SELECT * FROM spo2_records ORDER BY timeSeconds DESC LIMIT 1")
     fun latestSpo2(): Flow<Spo2Entity?>
 
+    @Query("SELECT * FROM workouts ORDER BY startTimeMillis DESC")
+    fun workouts(): Flow<List<WorkoutEntity>>
+
+    @Query("SELECT * FROM workouts WHERE startTimeMillis = :startTimeMillis LIMIT 1")
+    fun workout(startTimeMillis: Long): Flow<WorkoutEntity?>
+
+    @Query(
+        "SELECT * FROM workout_points WHERE workoutStartTimeMillis = :startTimeMillis " +
+            "ORDER BY timeMillis",
+    )
+    fun workoutPoints(startTimeMillis: Long): Flow<List<WorkoutPointEntity>>
+
     @Query("SELECT lastSyncedAt FROM sync_state WHERE metric = 'all'")
     fun lastSync(): Flow<Long?>
 
@@ -71,6 +97,12 @@ interface HealthDao {
     @Query("SELECT * FROM spo2_records ORDER BY timeSeconds")
     suspend fun allSpo2(): List<Spo2Entity>
 
+    @Query("SELECT * FROM workouts ORDER BY startTimeMillis")
+    suspend fun allWorkouts(): List<WorkoutEntity>
+
+    @Query("SELECT * FROM workout_points ORDER BY workoutStartTimeMillis, timeMillis")
+    suspend fun allWorkoutPoints(): List<WorkoutPointEntity>
+
     @Query("DELETE FROM sport_records")
     suspend fun clearSport()
 
@@ -85,6 +117,15 @@ interface HealthDao {
 
     @Query("DELETE FROM spo2_records")
     suspend fun clearSpo2()
+
+    @Query("DELETE FROM workout_points WHERE workoutStartTimeMillis = :startTimeMillis")
+    suspend fun deleteWorkoutPoints(startTimeMillis: Long)
+
+    @Query("DELETE FROM workout_points")
+    suspend fun clearWorkoutPoints()
+
+    @Query("DELETE FROM workouts")
+    suspend fun clearWorkouts()
 
     @Query("DELETE FROM sync_state")
     suspend fun clearSyncState()

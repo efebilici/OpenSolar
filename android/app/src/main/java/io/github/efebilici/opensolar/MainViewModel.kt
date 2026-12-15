@@ -262,6 +262,12 @@ class MainViewModel(
 
     fun spo2Since(from: Long) = repository.spo2Since(from)
 
+    fun workouts() = repository.workouts()
+
+    fun workout(startTimeMillis: Long) = repository.workout(startTimeMillis)
+
+    fun workoutPoints(startTimeMillis: Long) = repository.workoutPoints(startTimeMillis)
+
     fun setBackgroundEnabled(enabled: Boolean) = companion.setBackgroundEnabled(enabled)
 
     fun setNotificationsEnabled(enabled: Boolean) = companion.setNotificationsEnabled(enabled)

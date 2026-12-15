@@ -23,6 +23,8 @@ class ExportManager(
                 sleep = dao.allSleep(),
                 stress = dao.allStress(),
                 spo2 = dao.allSpo2(),
+                workouts = dao.allWorkouts(),
+                workoutPoints = dao.allWorkoutPoints(),
             )
             write(uri, content.toByteArray(Charsets.UTF_8))
         }
@@ -38,6 +40,8 @@ class ExportManager(
                 sleep = dao.allSleep(),
                 stress = dao.allStress(),
                 spo2 = dao.allSpo2(),
+                workouts = dao.allWorkouts(),
+                workoutPoints = dao.allWorkoutPoints(),
             )
             write(uri, content)
         }

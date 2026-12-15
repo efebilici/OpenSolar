@@ -2,7 +2,9 @@ package io.github.efebilici.opensolar.data
 
 import io.github.efebilici.opensolar.ble.RawProtocol
 import io.github.efebilici.opensolar.ble.WatchSession
+import io.github.efebilici.opensolar.domain.attachWorkoutPoints
 import io.github.efebilici.opensolar.domain.planSyncWindows
+import io.github.efebilici.opensolar.domain.planWorkoutWindows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-enum class SyncPhase { IDLE, STEPS, HEART_RATE, SLEEP, STRESS, SPO2, DONE }
+enum class SyncPhase { IDLE, STEPS, HEART_RATE, SLEEP, STRESS, SPO2, WORKOUTS, DONE }
 
 data class SyncStatus(
     val active: Boolean = false,
@@ -78,6 +80,13 @@ class WatchRepository(
 
     fun latestSpo2(): Flow<Spo2Entity?> = dao.latestSpo2()
 
+    fun workouts(): Flow<List<WorkoutEntity>> = dao.workouts()
+
+    fun workout(startTimeMillis: Long): Flow<WorkoutEntity?> = dao.workout(startTimeMillis)
+
+    fun workoutPoints(startTimeMillis: Long): Flow<List<WorkoutPointEntity>> =
+        dao.workoutPoints(startTimeMillis)
+
     /**
      * Incremental sync by default: each dataset resumes at its cursor's
      * calendar day, so today's records are refreshed. Pass [forceFull] to
@@ -95,6 +104,8 @@ class WatchRepository(
             dao.clearSleep()
             dao.clearStress()
             dao.clearSpo2()
+            dao.clearWorkoutPoints()
+            dao.clearWorkouts()
             dao.clearSyncState()
             _sync.value = SyncStatus()
         }
@@ -110,17 +121,29 @@ class WatchRepository(
         val now = System.currentTimeMillis()
         val cursors = dao.syncStates().associate { it.metric to it.lastSyncedAt }
         val windowsByMetric = SyncMetric.entries.associateWith { metric ->
-            planSyncWindows(
-                lastSyncedAt = if (forceFull) null else cursors[metric.key],
-                nowMillis = now,
-                zone = zone,
-                forceFull = forceFull,
-                initialDays = INITIAL_SYNC_DAYS,
-            )
+            val lastSyncedAt = if (forceFull) null else cursors[metric.key]
+            if (metric == SyncMetric.WORKOUTS) {
+                planWorkoutWindows(
+                    lastSyncedAt = lastSyncedAt,
+                    nowMillis = now,
+                    forceFull = forceFull,
+                    initialDays = INITIAL_WORKOUT_DAYS,
+                    maxDays = MAX_WORKOUT_DAYS,
+                    chunkDays = WORKOUT_CHUNK_DAYS,
+                )
+            } else {
+                planSyncWindows(
+                    lastSyncedAt = lastSyncedAt,
+                    nowMillis = now,
+                    zone = zone,
+                    forceFull = forceFull,
+                    initialDays = INITIAL_SYNC_DAYS,
+                )
+            }
         }
         val total = windowsByMetric.values.sumOf { it.size }
         val fullImport = forceFull ||
-            SyncMetric.entries.any { cursors[it.key] == null }
+            SyncMetric.entries.any { it != SyncMetric.WORKOUTS && cursors[it.key] == null }
 
         _sync.value = SyncStatus(
             active = true,
@@ -174,6 +197,7 @@ class WatchRepository(
             SyncMetric.SLEEP -> syncSleep(start, end)
             SyncMetric.STRESS -> syncStress(start, end)
             SyncMetric.SPO2 -> syncSpo2(start, end)
+            SyncMetric.WORKOUTS -> syncWorkouts(start, end)
         }
     }
 
@@ -230,9 +254,31 @@ class WatchRepository(
         if (records.isNotEmpty()) dao.upsertSpo2(records)
     }
 
+    private suspend fun syncWorkouts(start: Long, end: Long) {
+        val history = session.queryWorkoutHistory(start, end)
+            ?: error("Workout count query timed out")
+        if (!history.complete) error("Workout history incomplete")
+        val syncedAt = System.currentTimeMillis()
+        val snapshots = attachWorkoutPoints(
+            sessions = history.sessions,
+            rawPoints = history.points.filter { it.timeMillis.isPlausibleTimestampMillis() },
+        ).filter { it.session.startTimeMillis.isPlausibleTimestampMillis() }
+        for (snapshot in snapshots) {
+            val entity = snapshot.session.toWorkoutEntity(syncedAt)
+            val points = snapshot.points.map {
+                it.toWorkoutPointEntity(snapshot.session.startTimeMillis)
+            }
+            dao.replaceWorkout(entity, points)
+        }
+    }
+
     private fun Long.isPlausibleTimestamp(): Boolean =
         this > 1_600_000_000L &&
             this < System.currentTimeMillis() / 1000 + 2 * 24 * 60 * 60
+
+    private fun Long.isPlausibleTimestampMillis(): Boolean =
+        this > 1_600_000_000_000L &&
+            this < System.currentTimeMillis() + 2L * 24 * 60 * 60 * 1000
 
     private enum class SyncMetric(val key: String, val phase: SyncPhase) {
         STEPS("steps", SyncPhase.STEPS),
@@ -240,9 +286,13 @@ class WatchRepository(
         SLEEP("sleep", SyncPhase.SLEEP),
         STRESS("stress", SyncPhase.STRESS),
         SPO2("spo2", SyncPhase.SPO2),
+        WORKOUTS("workouts", SyncPhase.WORKOUTS),
     }
 
     companion object {
         private const val INITIAL_SYNC_DAYS = 30
+        private const val INITIAL_WORKOUT_DAYS = 7
+        private const val MAX_WORKOUT_DAYS = 30
+        private const val WORKOUT_CHUNK_DAYS = 7
     }
 }

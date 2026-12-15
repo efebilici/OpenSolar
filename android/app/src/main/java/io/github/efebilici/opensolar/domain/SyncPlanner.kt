@@ -5,6 +5,46 @@ import java.time.ZoneId
 
 data class SyncWindow(val startMillis: Long, val endMillis: Long)
 
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+
+/**
+ * Plans the range used for recorded workout sessions, split into contiguous
+ * [chunkDays] chunks so long imports stay small on the watch.
+ *
+ * - First sync: [initialDays] days (vendor-safe).
+ * - Forced full import: [maxDays] days.
+ * - Incremental: from the previous cursor minus [overlapMillis], capped at
+ *   [maxDays], so sessions that started near the cursor are not missed.
+ */
+fun planWorkoutWindows(
+    lastSyncedAt: Long?,
+    nowMillis: Long,
+    forceFull: Boolean = false,
+    initialDays: Int = 7,
+    maxDays: Int = 30,
+    chunkDays: Int = 7,
+    overlapMillis: Long = DAY_MILLIS,
+): List<SyncWindow> {
+    if (nowMillis <= 0L || initialDays <= 0 || maxDays <= 0 || chunkDays <= 0) return emptyList()
+    val earliest = nowMillis - maxDays * DAY_MILLIS
+    val initialStart = nowMillis - initialDays * DAY_MILLIS
+    val start = when {
+        forceFull -> earliest
+        lastSyncedAt == null || lastSyncedAt > nowMillis -> initialStart
+        else -> maxOf(lastSyncedAt - overlapMillis, earliest)
+    }.coerceAtLeast(earliest)
+    if (start >= nowMillis) return emptyList()
+    val chunkMillis = chunkDays * DAY_MILLIS
+    val windows = ArrayList<SyncWindow>()
+    var cursor = start
+    while (cursor < nowMillis) {
+        val end = minOf(cursor + chunkMillis, nowMillis)
+        windows.add(SyncWindow(cursor, end))
+        cursor = end
+    }
+    return windows
+}
+
 /**
  * Plans date-aligned sync windows.
  *

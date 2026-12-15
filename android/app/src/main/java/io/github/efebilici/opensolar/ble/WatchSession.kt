@@ -645,12 +645,24 @@ class WatchSession(context: Context) {
                         "vo2=${s.vo2maxRaw} te=${s.aerobicTrainingEffect}/${s.anaerobicTrainingEffect}",
                 )
             }
-            if (sessionPayloads.size < sessionFrames) {
+            val sessionsComplete =
+                count.sessionFrames <= MAX_WORKOUT_FRAMES && sessionPayloads.size == sessionFrames
+            if (!sessionsComplete) {
                 log("workout sessions incomplete; skipping points")
-                return@withContext WorkoutProtocol.WorkoutHistory(count, sessions, emptyList())
+                return@withContext WorkoutProtocol.WorkoutHistory(
+                    count,
+                    sessions,
+                    emptyList(),
+                    complete = false,
+                )
             }
             if (count.pointFrames <= 0) {
-                return@withContext WorkoutProtocol.WorkoutHistory(count, sessions, emptyList())
+                return@withContext WorkoutProtocol.WorkoutHistory(
+                    count,
+                    sessions,
+                    emptyList(),
+                    complete = true,
+                )
             }
 
             val pointFrames = count.pointFrames.coerceAtMost(MAX_WORKOUT_FRAMES)
@@ -667,7 +679,9 @@ class WatchSession(context: Context) {
                         "step=${p.steps} cal=${p.calories} dist=${p.distance} dur=${p.duration}",
                 )
             }
-            WorkoutProtocol.WorkoutHistory(count, sessions, points)
+            val pointsComplete =
+                count.pointFrames <= MAX_WORKOUT_FRAMES && pointPayloads.size == pointFrames
+            WorkoutProtocol.WorkoutHistory(count, sessions, points, complete = pointsComplete)
         } finally {
             historyChannel = null
         }
@@ -1078,7 +1092,7 @@ class WatchSession(context: Context) {
         private const val HISTORY_COUNT_TIMEOUT_MS = 2_000L
         private const val HISTORY_FRAME_TIMEOUT_MS = 3_000L
         private const val MAX_HISTORY_FRAMES = 32
-        private const val MAX_WORKOUT_FRAMES = 32
+        private const val MAX_WORKOUT_FRAMES = 512
         private const val WORKOUT_COUNT_TIMEOUT_MS = 5_000L
         private const val WORKOUT_FRAME_TIMEOUT_MS = 5_000L
         private const val MAX_LOG_LINES = 400

@@ -551,5 +551,6 @@ internal fun syncPhaseText(phase: SyncPhase): Int = when (phase) {
     SyncPhase.SLEEP -> R.string.sync_sleep
     SyncPhase.STRESS -> R.string.sync_stress
     SyncPhase.SPO2 -> R.string.sync_spo2
+    SyncPhase.WORKOUTS -> R.string.sync_workouts
     else -> R.string.syncing
 }

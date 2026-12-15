@@ -2,6 +2,7 @@ package io.github.efebilici.opensolar.ui
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.WbSunny
@@ -27,8 +28,10 @@ import io.github.efebilici.opensolar.ui.charts.ChartMetric
 import io.github.efebilici.opensolar.ui.screens.DeviceScreen
 import io.github.efebilici.opensolar.ui.screens.MetricDetailScreen
 import io.github.efebilici.opensolar.ui.screens.SleepScreen
+import io.github.efebilici.opensolar.ui.screens.SportsScreen
 import io.github.efebilici.opensolar.ui.screens.TodayScreen
 import io.github.efebilici.opensolar.ui.screens.TrendsScreen
+import io.github.efebilici.opensolar.ui.screens.WorkoutDetailScreen
 
 private data class BottomDestination(
     val route: String,
@@ -38,6 +41,7 @@ private data class BottomDestination(
 
 private val Destinations = listOf(
     BottomDestination("today", R.string.nav_today, Icons.Rounded.WbSunny),
+    BottomDestination("sports", R.string.nav_sports, Icons.Rounded.FitnessCenter),
     BottomDestination("trends", R.string.nav_trends, Icons.Rounded.ShowChart),
     BottomDestination("device", R.string.nav_device, Icons.Rounded.Watch),
 )
@@ -95,10 +99,30 @@ fun OpenSolarApp(vm: MainViewModel) {
                     onOpenSleep = { navController.navigate("sleep") },
                 )
             }
+            composable("sports") {
+                SportsScreen(
+                    vm = vm,
+                    onOpenWorkout = { startTimeMillis ->
+                        navController.navigate("workout/$startTimeMillis")
+                    },
+                )
+            }
             composable("trends") { TrendsScreen(vm) }
             composable("device") { DeviceScreen(vm) }
             composable("sleep") {
                 SleepScreen(vm, onBack = { navController.popBackStack() })
+            }
+            composable("workout/{startTimeMillis}") { entry ->
+                val startTimeMillis = entry.arguments
+                    ?.getString("startTimeMillis")
+                    ?.toLongOrNull()
+                if (startTimeMillis != null) {
+                    WorkoutDetailScreen(
+                        vm = vm,
+                        startTimeMillis = startTimeMillis,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
             composable("metric/{metric}") { entry ->
                 val metric = when (entry.arguments?.getString("metric")) {

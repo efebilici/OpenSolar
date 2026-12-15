@@ -258,7 +258,7 @@ class CompanionController(
                 } else {
                     session.logMessage(
                         "workout read done: sessions=${result.sessions.size} " +
-                            "points=${result.points.size}",
+                            "points=${result.points.size} complete=${result.complete}",
                     )
                 }
             } catch (exception: Exception) {
