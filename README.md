@@ -5,32 +5,35 @@ An open-source, local-first Android companion for the **Haylou Solar Pro
 
 OpenSolar connects directly to the watch over Bluetooth Low Energy, reads its
 health data, keeps it **on the phone**, and shows it in a modern Compose UI.
-The v2.1 development line adds an optional foreground companion for
-notifications, call alerts and music controls. The v2.2 line adds read-only
-recorded-workout history. There are no accounts, no cloud, no analytics, and
-the app has **no internet permission**.
+OpenSolar 2.2.0 adds read-only recorded-workout history and an optional
+foreground companion for notifications, call alerts and music controls. There
+are no accounts, no cloud, no analytics, and the app has **no internet
+permission**.
 
 > Unofficial project. Not affiliated with or endorsed by Haylou.
 > Not a medical device.
 
 <p align="center">
   <img src="docs/screenshots/v2-today.png" width="220" alt="Today screen" />
+  <img src="docs/screenshots/v2-sports.png" width="220" alt="Sports screen" />
+  <img src="docs/screenshots/v2-workout.png" width="220" alt="Workout detail" />
   <img src="docs/screenshots/v2-trends.png" width="220" alt="Trends screen" />
   <img src="docs/screenshots/v2-device.png" width="220" alt="Device screen" />
+</p>
+<p align="center">
   <img src="docs/screenshots/v2-heart-rate.png" width="220" alt="Heart-rate detail" />
   <img src="docs/screenshots/v2-trends-30d.png" width="220" alt="30-day trends" />
 </p>
 
-Screenshots are in Turkish with the dark theme; English and light mode are
+Screenshots are in English with the dark theme; Turkish and light mode are
 included too.
 
-> Download the debug-signed **v2.0.0** stable APK from
-> [GitHub Releases](https://github.com/efebilici/OpenSolar/releases/tag/v2.0.0).
-> The v2.1 companion features are in development (`2.1.0-dev`).
+> Download the debug-signed **v2.2.0** stable APK from
+> [GitHub Releases](https://github.com/efebilici/OpenSolar/releases/tag/v2.2.0).
 
 ## Features
 
-### v2.2 recorded workouts (in development, read-only)
+### Recorded workouts (v2.2.0, read-only)
 
 - **Sports tab**: recorded workout sessions grouped by date, with a
   sport-type filter, totals (count, time, distance, calories) and a friendly
@@ -50,7 +53,7 @@ included too.
 - **Export**: workouts and points are included in JSON and CSV/ZIP exports
   (export schema v2).
 
-### v2.1 companion features (in development)
+### Companion features (v2.1.0, included in v2.2.0)
 
 - **Background connection**: an optional foreground service keeps the BLE link
   alive while the app is closed, with a low-importance persistent notification
@@ -354,7 +357,8 @@ Real-device test status on the LS18:
 - [ ] Real incoming call + watch reject/hang-up.
 - [ ] Music metadata and transport-key round trip.
 - [ ] Background survival, battery drain and MIUI kill matrix.
-- [ ] `v2.1.0` release.
+- [x] `v2.2.0` release (includes the v2.1 companion features; the unchecked
+      companion QA items above remain to be verified on-device).
 - [x] Read-only LS18 workout capture: 1 session frame, 4 point frames, one
       IndoorWalking session; 25 in-session timestamps and 7 orphan timestamps
       from an older workout. The user confirmed the decoded session matches

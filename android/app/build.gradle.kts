@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.efebilici.opensolar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "2.1.0-dev"
+        versionCode = 26
+        versionName = "2.2.0"
     }
 
     buildTypes {
